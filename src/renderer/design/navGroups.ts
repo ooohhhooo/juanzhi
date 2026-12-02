@@ -12,6 +12,7 @@ export const NAV_GROUPS: NavGroup[] = [
 export function navKeyForPath(pathname: string): string {
   if (pathname === '/' || pathname === '/queue' || pathname.startsWith('/paper/') || pathname === '/review' || pathname.startsWith('/review/')) return '/'
   if (pathname === '/overview' || pathname === '/dashboard') return '/overview'
+  if (pathname === '/students' || pathname.startsWith('/students/')) return '/students'
   if (pathname === '/courses' || pathname.startsWith('/courses/')) return '/courses'
   return pathname
 }

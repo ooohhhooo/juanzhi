@@ -546,6 +546,27 @@ interface ElectronAPI {
     answer(sessionId: string, askId: string, answer: string): Promise<boolean>
     approve(sessionId: string, id: string, ok: boolean | 'session'): Promise<boolean>
   }
+  /** 1.7 批改卷分析（主进程 src/main/ipc/grading.ts） */
+  grading: {
+    students(): Promise<import('../shared/grading').Student[]>
+    studentSave(s: Partial<import('../shared/grading').Student> & { name?: string; code?: string }): Promise<import('../shared/grading').Student>
+    studentRemove(id: string): Promise<boolean>
+    upload(req: import('../shared/grading').GradeUploadReq): Promise<{ paperId: string }>
+    uploadBatch(req: import('../shared/grading').GradeBatchReq): Promise<{ paperIds: string[] }>
+    nameHint(photoPath: string): Promise<{ nameHint: string }>
+    papers(studentId?: string): Promise<import('../shared/grading').GradePaper[]>
+    result(paperId: string): Promise<import('../shared/grading').GradeResult>
+    review(reqs: import('../shared/grading').GradeReviewReq[]): Promise<import('../shared/grading').GradeResult>
+    paperUpdate(id: string, patch: { title?: string; examDate?: string; grade?: number | null }): Promise<import('../shared/grading').GradePaper>
+    paperRemove(id: string): Promise<boolean>
+    retry(id: string): Promise<boolean>
+    kpStates(studentId: string): Promise<import('../shared/grading').StudentKpState[]>
+    pageImage(paperId: string, photo: number, page: number): Promise<string>
+    crop(itemId: number): Promise<string>
+    exportParent(paperId: string, format: 'docx' | 'png'): Promise<{ ok: boolean; file?: string }>
+    renewalReport(studentId: string): Promise<{ ok: boolean; file?: string }>
+    overview(req: import('../shared/grading').OverviewReq): Promise<import('../shared/grading').OverviewResult>
+  }
 }
 
 interface Window {

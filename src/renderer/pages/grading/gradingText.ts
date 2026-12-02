@@ -1,0 +1,96 @@
+/** 批改卷分析的白话文案与小工具（纯函数）。界面上不出现内部状态名、知识点代码。 */
+import type { GradeItem, GradePaper, GradePaperStatus, ReviewReason, Student, Verdict } from '../../../shared/grading'
+
+export const BUSY: GradePaperStatus[] = ['queued', 'preparing', 'reading', 'analyzing']
+export const isBusy = (s: GradePaperStatus) => BUSY.includes(s)
+
+export const STATUS_PLAIN: Record<GradePaperStatus, string> = {
+  queued: '排队中，马上开始',
+  preparing: '正在整理照片',
+  reading: '正在一道一道读题',
+  analyzing: '正在写讲解和话术',
+  review: '有几道题要你看一眼',
+  done: '已分析完',
+  failed: '没分析成功'
+}
+
+export const REASON_PLAIN: Record<ReviewReason, string> = {
+  conflict: '老师的批改和答案对不上',
+  mark_unclear: '红笔看不清',
+  answer_unclear: '孩子写的答案看不清',
+  photo_small: '照片太小，看不清'
+}
+
+export function studentName(s: Pick<Student, 'name' | 'code'>): string {
+  return s.name.trim() || s.code
+}
+
+export function today(): string {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+export function daysAgo(n: number): string {
+  const d = new Date(); d.setDate(d.getDate() - n)
+  const p = (x: number) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+/** 2026-12-02 → 12月2日（跨年带年份） */
+export function shortDate(s: string | null | undefined): string {
+  if (!s) return ''
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
+  if (!m) return s
+  const thisYear = String(new Date().getFullYear())
+  return `${m[1] === thisYear ? '' : m[1] + '年'}${Number(m[2])}月${Number(m[3])}日`
+}
+
+export function gradeText(g: number | null): string {
+  return g ? `${g}年级` : ''
+}
+
+/** 一句话成绩：错几题 / 共几题 */
+export function countText(c: GradePaper['counts']): string {
+  return `对 ${c.right} · 错 ${c.wrong}${c.pending ? ` · 拿不准 ${c.pending}` : ''}`
+}
+
+export type MarkKind = 'right' | 'wrong' | 'unsure'
+
+/** 题的三种显示状态：对 / 错 / 拿不准（pending 与 unknown 都算拿不准；半对算错） */
+export function markKind(it: Pick<GradeItem, 'verdict' | 'source'>): MarkKind {
+  if (it.source === 'pending') return 'unsure'
+  const v: Verdict = it.verdict
+  if (v === 'right') return 'right'
+  if (v === 'wrong' || v === 'half') return 'wrong'
+  return 'unsure'
+}
+
+export const MARK_LABEL: Record<MarkKind, string> = { right: '对', wrong: '错', unsure: '拿不准' }
+
+/** 题号白话：「第二大题 第 3 小题」→ 直接用卷面原样 */
+export function itemLabel(it: Pick<GradeItem, 'sec' | 'no'>): string {
+  const sec = it.sec.trim(); const no = it.no.trim()
+  if (sec && no) return `${sec} 第 ${no} 题`
+  return no ? `第 ${no} 题` : sec || '这道题'
+}
+
+/** 框的位置：约定 [x, y, 宽, 高]（0–1）；如果读出来明显是 [x1, y1, x2, y2]（右下角超出画面）就换算 */
+export function normBox(b: GradeItem['box']): { x: number; y: number; w: number; h: number } | null {
+  if (!b) return null
+  let [x, y, w, h] = b
+  if ((x + w > 1.02 || y + h > 1.02) && w > x && h > y) { w = w - x; h = h - y }
+  if (!(w > 0 && h > 0)) return null
+  return { x: Math.max(0, x), y: Math.max(0, y), w: Math.min(w, 1), h: Math.min(h, 1) }
+}
+
+export function pct(n: number): string {
+  return `${Math.round(n * 100)}%`
+}
+
+export function plainErr(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e)
+  return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') || '出了点问题，请再试一次'
+}
+
+export const PHOTO_EXT = /\.(jpe?g|png|heic|heif|webp)$/i
