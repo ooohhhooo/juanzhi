@@ -8,7 +8,7 @@ import { Btn, EmptyState, Icon, Page } from '../../design'
 import '../../design/page-library.css'
 import './grading.css'
 import { grading } from './gradingApi'
-import { isBusy, plainErr, shortDate, STATUS_PLAIN, studentName } from './gradingText'
+import { isBusy, plainErr, shortDate, STATUS_PLAIN, studentName, suggestOf } from './gradingText'
 import { useGradingProgress } from './useGrading'
 import { BusyBar, scoreText } from './StudentsPage'
 import PhotoPane from './PhotoPane'
@@ -67,6 +67,15 @@ export default function ResultPage() {
     try { await grading.paperUpdate(pid, { title: eTitle.trim(), examDate: eDate }); setEditOpen(false); void qc.invalidateQueries({ queryKey: ['grading'] }) } catch (e) { message.error(plainErr(e)) }
   }
 
+  const bulkable = pending.filter(i => suggestOf(i))
+  const bulkAll = () => modal.confirm({
+    title: '剩下的都照读到的批改？',
+    content: `会把 ${bulkable.length} 道题照老师读到的批改定下来（打对勾的算对，打叉的算错）。${pending.length - bulkable.length > 0 ? `还有 ${pending.length - bulkable.length} 道红笔看不清的，要你自己看。` : '没有需要你再看的了。'}`,
+    okText: '照读到的批改', cancelText: '先不用', okButtonProps: { 'data-testid': 'grading-banner-bulk-ok' } as never,
+    onOk: async () => {
+      try { setResult(await grading.review(bulkable.map(i => ({ itemId: i.id, verdict: suggestOf(i)! })))); message.success(`已照读到的批改定下 ${bulkable.length} 道题`) } catch (e) { message.error(plainErr(e)) }
+    }
+  })
   const pick = (id: number) => {
     const it = r.items.find(x => x.id === id)
     if (!it) return
@@ -126,18 +135,21 @@ export default function ResultPage() {
             <ul className="ewb-gr-stat">
               <li className="ewb-gr-chip ewb-gr-chip--right" data-testid="grading-count-right"><Icon as={Check} size={13} />对 {c.right} 题</li>
               <li className="ewb-gr-chip ewb-gr-chip--wrong" data-testid="grading-count-wrong"><Icon as={X} size={13} />错 {c.wrong + c.half} 题</li>
-              <li className="ewb-gr-chip ewb-gr-chip--unsure" data-testid="grading-count-unsure"><Icon as={HelpCircle} size={13} />拿不准 {c.pending + c.unknown} 题</li>
+              <li className="ewb-gr-chip ewb-gr-chip--unsure" data-testid="grading-count-unsure"><Icon as={HelpCircle} size={13} />拿不准 {Math.max(c.pending, c.unknown)} 题</li>
             </ul>
             {r.summary && <p className="ewb-gr-sum__text" data-testid="grading-summary-text">{r.summary}</p>}
-            {paper.photoSmall && <p className="ewb-gr-dim">有的照片比较小，部分题看不清，需要你帮忙确认。</p>}
+            {paper.photoSmall && <p className="ewb-gr-dim" data-testid="grading-small-note">这张照片比较小，有 {pending.filter(i => i.reviewReason === 'photo_small').length} 道题老师的批改看得不太清，请对着照片确认一下（大多数点「照读到的批改」就行）。</p>}
           </section>
 
           {pending.length > 0 && (
-            <button type="button" className="ewb-gr-alert" onClick={() => setReviewOpen(true)} data-testid="grading-review-banner">
-              <Icon as={HelpCircle} size={20} />
-              <span>有 <b>{pending.length}</b> 道题拿不准，请看一眼</span>
-              <span className="ewb-gr-alert__go">马上看 →</span>
-            </button>
+            <>
+              <button type="button" className="ewb-gr-alert" onClick={() => setReviewOpen(true)} data-testid="grading-review-banner">
+                <Icon as={HelpCircle} size={20} />
+                <span>有 <b>{pending.length}</b> 道题拿不准，请看一眼</span>
+                <span className="ewb-gr-alert__go">马上看 →</span>
+              </button>
+              {bulkable.length > 0 && <div className="ewb-gr-alert__bulk"><Btn tone="secondary" onClick={bulkAll} data-testid="grading-banner-bulk">剩下的都照读到的批改（{bulkable.length} 道）</Btn></div>}
+            </>
           )}
 
           <div className="ewb-gr-body">

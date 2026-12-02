@@ -5,7 +5,7 @@ import { Check, ChevronLeft, SkipForward, X } from 'lucide-react'
 import type { GradeItem, GradeReviewReq, GradeResult, Verdict } from '../../../shared/grading'
 import { Btn, Icon } from '../../design'
 import { grading } from './gradingApi'
-import { itemLabel, plainErr, REASON_PLAIN } from './gradingText'
+import { itemLabel, plainErr, REASON_PLAIN, suggestOf } from './gradingText'
 
 const NO_ANSWER = new Set(['', '?', '？', '听力'])
 const MARK_PLAIN: Record<GradeItem['teacherMark'], string> = { right: '打了对勾', wrong: '打了叉', none: '没有看到批改记号', unclear: '批改记号看不清' }
@@ -16,7 +16,7 @@ const MARK_PLAIN: Record<GradeItem['teacherMark'], string> = { right: '打了对
  * 这样老师中途想改上一题可以退回去改，而且 review 每次都会重算统计、话术和总结，调一次比每题调一次省钱省时间。
  */
 export default function ReviewFlow({ open, items, onClose, onSaved }: { open: boolean; items: GradeItem[]; onClose: () => void; onSaved: (r: GradeResult) => void }) {
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const [idx, setIdx] = useState(0)
   const [picked, setPicked] = useState<Record<number, Verdict | 'skip'>>({})
   const [saving, setSaving] = useState(false)
@@ -54,14 +54,32 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
       if (e.key === 'ArrowLeft') { e.preventDefault(); choose('right') }
       else if (e.key === 'ArrowRight') { e.preventDefault(); choose('wrong') }
       else if (e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); choose('skip') }
+      else if (e.key === 'Enter') { const sg = cur ? suggestOf(cur) : null; if (sg) { e.preventDefault(); choose(sg) } }
       else if (e.key === 'ArrowUp' && idx > 0) { e.preventDefault(); setIdx(idx - 1) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, choose, idx])
+  }, [open, choose, idx, cur])
 
+  const open_ = (id: number) => !picked[id] || picked[id] === 'skip'   // 没点过，或点了跳过，都算还没定
+  const bulk = useMemo(() => list.filter(it => open_(it.id) && suggestOf(it)), [list, picked])  // eslint-disable-line react-hooks/exhaustive-deps
+  const bulkLeft = list.filter(it => open_(it.id)).length - bulk.length
+  const bulkAll = () => modal.confirm({
+    title: `剩下的都照读到的批改？`,
+    content: `会把 ${bulk.length} 道题照老师读到的批改定下来（打对勾的算对，打叉的算错）。${bulkLeft > 0 ? `还有 ${bulkLeft} 道红笔看不清的，要你自己看。` : '没有需要你再看的了。'}`,
+    okText: '照读到的批改', cancelText: '先不用', okButtonProps: { 'data-testid': 'grading-review-bulk-ok' } as never,
+    onOk: () => {
+      const next = { ...picked }
+      for (const it of bulk) next[it.id] = suggestOf(it) as Verdict
+      setPicked(next)
+      const rest = list.findIndex(it => !next[it.id] || next[it.id] === 'skip')
+      if (rest < 0) void save(next)
+      else setIdx(rest)
+    }
+  })
   const doneN = useMemo(() => Object.values(picked).filter(v => v !== 'skip').length, [picked])
   const answerShown = (a: string) => (NO_ANSWER.has(a.trim()) ? null : a)
+  const sg = cur ? suggestOf(cur) : null
   const refAnswer = cur ? answerShown(cur.aiAnswer) : null
   const stuAnswer = cur ? answerShown(cur.studentAnswer) : null
 
@@ -70,6 +88,12 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
       title={<span>看一眼，帮我定对错 <span className="ewb-gr-dim" data-testid="grading-review-progress">第 {Math.min(idx + 1, list.length)} / {list.length} 道</span></span>}>
       {cur && (
         <div className="ewb-gr-review">
+          {bulk.length > 0 && (
+            <div className="ewb-gr-review__bulk">
+              <Btn tone="secondary" onClick={bulkAll} disabled={saving} data-testid="grading-review-bulk">剩下的都照读到的批改（{bulk.length} 道）</Btn>
+              <span className="ewb-gr-dim">大多数点这个就行{bulkLeft > 0 ? `，另有 ${bulkLeft} 道红笔看不清要自己看` : ''}</span>
+            </div>
+          )}
           <div className="ewb-gr-review__reason" data-testid="grading-review-reason">
             拿不准的原因：<b>{cur.reviewReason ? REASON_PLAIN[cur.reviewReason] : '需要你确认'}</b>
             <span className="ewb-gr-dim">　{itemLabel(cur)}</span>
@@ -83,11 +107,11 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
             <div><dt>老师批改</dt><dd>{MARK_PLAIN[cur.teacherMark]}</dd></div>
           </dl>
           <div className="ewb-gr-review__btns">
-            <button type="button" className="ewb-gr-bigbtn ewb-gr-bigbtn--right" onClick={() => choose('right')} disabled={saving} data-testid="grading-review-right">
-              <Icon as={Check} size={26} /><b>对</b><span>按 ← 键</span>
+            <button type="button" className={`ewb-gr-bigbtn ewb-gr-bigbtn--right${sg === 'right' ? ' is-suggest' : ''}`} onClick={() => choose('right')} disabled={saving} data-testid="grading-review-right">
+              <Icon as={Check} size={26} /><b>对</b><span>{sg === 'right' ? '读到的是对（按回车）' : '按 ← 键'}</span>
             </button>
-            <button type="button" className="ewb-gr-bigbtn ewb-gr-bigbtn--wrong" onClick={() => choose('wrong')} disabled={saving} data-testid="grading-review-wrong">
-              <Icon as={X} size={26} /><b>错</b><span>按 → 键</span>
+            <button type="button" className={`ewb-gr-bigbtn ewb-gr-bigbtn--wrong${sg === 'wrong' ? ' is-suggest' : ''}`} onClick={() => choose('wrong')} disabled={saving} data-testid="grading-review-wrong">
+              <Icon as={X} size={26} /><b>错</b><span>{sg === 'wrong' ? '读到的是错（按回车）' : '按 → 键'}</span>
             </button>
             <button type="button" className="ewb-gr-bigbtn ewb-gr-bigbtn--skip" onClick={() => choose('skip')} disabled={saving} data-testid="grading-review-skip">
               <Icon as={SkipForward} size={26} /><b>跳过</b><span>按空格键</span>

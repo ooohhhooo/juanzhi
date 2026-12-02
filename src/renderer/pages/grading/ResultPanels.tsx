@@ -15,6 +15,18 @@ export function CourseLines({ courses, empty }: { courses: CourseHit[]; empty?: 
   return <ul className="ewb-gr-courses" data-testid="grading-courses">{courses.map((c, i) => <li key={i}>{courseText(c)}</li>)}</ul>
 }
 
+/** 复制到剪贴板：先用系统接口，窗口没拿到焦点等原因失败时退回老办法 */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true } catch { /* 退回老办法 */ }
+  const ta = document.createElement('textarea')
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'
+  document.body.appendChild(ta); ta.select()
+  let ok = false
+  try { ok = document.execCommand('copy') } catch { ok = false }
+  ta.remove()
+  return ok
+}
+
 const isNoAnswer = (a: string) => ['', '?', '？', '听力'].includes(a.trim())
 
 function CropImg({ id, label }: { id: number; label: string }) {
@@ -66,7 +78,7 @@ export function PracticeList({ r }: { r: GradeResult }) {
   if (!r.practice.length) return <EmptyState inline title="还没有练习题" description="有错题时，这里会为每个知识点出 2～3 道类似的题。" />
   const picked = r.practice.flatMap(g => g.questions.filter((_, i) => sel.has(key(g.kp, i))))
   const copy = async () => {
-    await navigator.clipboard.writeText(copyText(picked, show))
+    if (!(await copyToClipboard(copyText(picked, show)))) { message.error('复制没成功，请手动选中文字复制'); return }
     message.success(`已复制 ${picked.length} 道题，可以直接粘贴发给家长`)
   }
   return (
@@ -105,7 +117,7 @@ export function ParentMessage({ r }: { r: GradeResult }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => { setText(r.parentMessage) }, [r.parentMessage, r.paper.id])
   const copy = async () => {
-    await navigator.clipboard.writeText(text)
+    if (!(await copyToClipboard(text))) { message.error('复制没成功，请在文本框里全选后手动复制'); return }
     setCopied(true)
     message.success('已复制，打开微信直接粘贴就行')
     window.setTimeout(() => setCopied(false), 2500)
@@ -157,9 +169,10 @@ export function CourseMapTable({ r }: { r: GradeResult }) {
 /** 整卷情况：对错统计 + 知识点分布（简单条形） */
 export function Overall({ r }: { r: GradeResult }) {
   const c = r.paper.counts
+  const unsureN = Math.max(c.pending, c.unknown)   // 待确认的题对错也是「未定」，不能重复加
   const total = Math.max(1, c.total)
   const seg: Array<{ k: 'right' | 'wrong' | 'unsure'; n: number; label: string; I: typeof Check }> = [
-    { k: 'right', n: c.right, label: '对', I: Check }, { k: 'wrong', n: c.wrong + c.half, label: '错', I: X }, { k: 'unsure', n: c.pending + c.unknown, label: '拿不准', I: HelpCircle }
+    { k: 'right', n: c.right, label: '对', I: Check }, { k: 'wrong', n: c.wrong + c.half, label: '错', I: X }, { k: 'unsure', n: unsureN, label: '拿不准', I: HelpCircle }
   ]
   const kps = [...(r.courseMap ?? [])].sort((a, b) => b.wrong - a.wrong || b.total - a.total)
   return (

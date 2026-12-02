@@ -216,3 +216,8 @@
   .ewb-gr-tl__score { display: none; }
   .ewb-gr-ov__rate { width: 90px; }
 }
+
+.ewb-gr-review__bulk { display: flex; align-items: center; gap: var(--ewb-sp-3); flex-wrap: wrap; }
+.ewb-gr-bigbtn.is-suggest { background: var(--ewb-primary-soft); box-shadow: 0 0 0 3px var(--ewb-primary); }
+.ewb-gr-bigbtn.is-suggest span { color: var(--ewb-ink); font-weight: 700; }
+.ewb-gr-alert__bulk { margin: calc(-1 * var(--ewb-sp-2)) 0 var(--ewb-sp-4); }

@@ -95,3 +95,8 @@ export function plainErr(e: unknown): string {
 }
 
 export const PHOTO_EXT = /\.(jpe?g|png|heic|heif|webp)$/i
+
+/** 待确认的题里，老师批改已经读出来（对 / 错）的，给出建议；红笔看不清或没记号的没有建议 */
+export function suggestOf(it: Pick<GradeItem, 'teacherMark'>): 'right' | 'wrong' | null {
+  return it.teacherMark === 'right' ? 'right' : it.teacherMark === 'wrong' ? 'wrong' : null
+}
