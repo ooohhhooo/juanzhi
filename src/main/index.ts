@@ -43,6 +43,8 @@ import { registerAgentOutputsIpc } from './ipc/agent-outputs'
 import { registerCardsIpc } from './ipc/cards'
 import { setCardRoot } from './cards/templates'
 import { registerAgentIpc } from './ipc/agent'
+import { registerGradingIpc } from './ipc/grading'
+import { recoverInterruptedGrading } from './grading/queue'
 import { startCliMode } from './cli/run'
 import { busyReason } from './busy'
 import { agentBusy } from './agent/service'
@@ -270,6 +272,7 @@ if (process.env.EWB_GRADE_LAB) {
     }
 
     recoverInterruptedPapers()
+    recoverInterruptedGrading()
 
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false))
     session.defaultSession.setPermissionCheckHandler(() => false)
@@ -298,6 +301,7 @@ if (process.env.EWB_GRADE_LAB) {
     setCardRoot(path.join(app.getAppPath(), 'resources', 'card-templates'))
     registerCardsIpc()
     registerAgentIpc()
+    registerGradingIpc()
     createWindow()
     sweepStaleStages()
     // 升级前上传、已经建好书库的教材：课次换成书库切出的单元（只做需要的，失败只写日志）

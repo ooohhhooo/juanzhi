@@ -32,6 +32,8 @@ export const WRITE_CHANNELS = new Set([
   // Skill 成长 / 定制包：打分、起草（调用 AI 写用量）、保存 / 恢复 Skill、导入配置都写数据
   'skills:rate', 'skills:dismissCreate', 'skills:dismissUpdate', 'skills:draft', 'skills:draftUpdate', 'skills:tryRun', 'skills:save', 'skills:restore', 'skills:forget', 'pack:importApply',
   'agent-outputs:rerenderCard',   // 卡片换模板：只重写这张卡片自己的图片文件
+  // 1.7 批改卷分析：建学员 / 上传 / 老师点对错（grading:review 会调用 AI 重写总结并写 ai_usage）/ 改卷子 / 删 / 重试都写库和 <数据目录>/grading/
+  'grading:studentSave', 'grading:studentRemove', 'grading:upload', 'grading:uploadBatch', 'grading:review', 'grading:paperUpdate', 'grading:paperRemove', 'grading:retry',
   'agent:playbookSave', 'agent:playbookDelete', 'agent:playbookImport', 'agent:run', 'agent:checkTools', 'agent:checkEffort', 'agent:setScene', 'agent:deleteSession', 'agent:saveRole', 'agent:roleDraft', 'agent:roleDraftCancel', 'agent:deleteRole', 'agent:importRole', 'agent:saveSettings'
 ])
 /** 导出数据包期间不能让试卷文件被改写的请求（会重新提取 / 重新解析 / 新导入试卷） */
@@ -67,5 +69,7 @@ export const READONLY_CHANNELS = new Set([
   'agent:roles', 'agent:status', 'agent:models', 'agent:modelInfo', 'agent:tools', 'agent:customRoles', 'agent:settings', 'agent:exportRole', 'agent:playbooks', 'agent:playbookGet', 'agent:playbookExport', 'agent:playbookOpenDir', 'agent:sessions', 'agent:session', 'agent:queryRecord', 'agent:cites', 'agent:stop', 'agent:answer', 'agent:approve',
   // 分享卡片：模板列表 / 示例预览只读；setDefault / setChildName 写 <数据目录>/share-cards.json
   'cards:templates', 'cards:preview',
+  // 批改卷的读取类：列表 / 结果 / 知识点状态 / 总览 / 页面图 / 小截图；nameHint 只在本机识别卷头名字；exportParent、renewalReport 弹「另存为」后只写用户选的文件
+  'grading:students', 'grading:papers', 'grading:result', 'grading:kpStates', 'grading:pageImage', 'grading:crop', 'grading:exportParent', 'grading:renewalReport', 'grading:nameHint', 'grading:overview',
   'cli:status', 'cli:install'   // 只写 ~/.local/bin 或用户目录下的包装脚本（和数据目录无关），重启待定时也可以用
 ])

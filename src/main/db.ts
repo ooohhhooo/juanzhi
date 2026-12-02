@@ -801,6 +801,68 @@ export const MIGRATIONS: Array<(db: any) => void> = [
       UNIQUE (session_id, answer_seq, skill_name)
     );
     CREATE INDEX IF NOT EXISTS idx_skill_use_n ON skill_use(skill_name, id DESC);`)
+  },
+  // v17 → v18（1.7 批改卷分析）：只加三张表，不碰旧表。
+  //  - students：学员（代号给 AI 看，真名只存本机，永不发给 AI）；
+  //  - grade_papers：一份批改过的卷子（一份卷子可有多张照片），analysis_json 存薄弱知识点 / 举一反三 / 话术 / 总结；
+  //  - grade_items：卷子里的每一道题（对错、依据、知识点、位置）。
+  (db) => {
+    db.exec(`CREATE TABLE IF NOT EXISTS students (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL DEFAULT '',
+      grade INTEGER,
+      school TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+    );
+    CREATE TABLE IF NOT EXISTS grade_papers (
+      id TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      subject TEXT NOT NULL DEFAULT 'english',
+      title TEXT NOT NULL DEFAULT '',
+      exam_date TEXT NOT NULL,
+      grade INTEGER,
+      semester TEXT,
+      score_written TEXT,
+      full_score REAL,
+      status TEXT NOT NULL DEFAULT 'queued',
+      status_text TEXT NOT NULL DEFAULT '',
+      photo_count INTEGER NOT NULL DEFAULT 0,
+      photo_small INTEGER NOT NULL DEFAULT 0,
+      name_hint TEXT NOT NULL DEFAULT '',
+      analysis_json TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+      updated_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS grade_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      paper_id TEXT NOT NULL REFERENCES grade_papers(id) ON DELETE CASCADE,
+      photo INTEGER NOT NULL,
+      page INTEGER NOT NULL,
+      seq INTEGER NOT NULL,
+      sec TEXT NOT NULL DEFAULT '',
+      no TEXT NOT NULL DEFAULT '',
+      stem TEXT NOT NULL DEFAULT '',
+      is_listening INTEGER NOT NULL DEFAULT 0,
+      teacher_mark TEXT NOT NULL,
+      teacher_evidence TEXT NOT NULL DEFAULT '',
+      student_answer TEXT NOT NULL DEFAULT '',
+      ai_answer TEXT NOT NULL DEFAULT '',
+      ai_sure INTEGER NOT NULL DEFAULT 0,
+      verdict TEXT NOT NULL,
+      source TEXT NOT NULL,
+      review_reason TEXT,
+      box_json TEXT,
+      kp_main TEXT NOT NULL DEFAULT '',
+      kp_secondary_json TEXT NOT NULL DEFAULT '[]',
+      qtype TEXT NOT NULL DEFAULT '',
+      score REAL,
+      explain TEXT NOT NULL DEFAULT '',
+      double_read INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_grade_items_paper ON grade_items(paper_id);
+    CREATE INDEX IF NOT EXISTS idx_grade_papers_student ON grade_papers(student_id, exam_date);`)
   }
 ]
 

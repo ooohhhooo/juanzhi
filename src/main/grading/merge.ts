@@ -1,0 +1,156 @@
+/**
+ * 批改卷：横条重叠导致同一道题读了两次，在这里合并去重（纯函数，不依赖 electron）。
+ * 键：页 + 大题号 + 小题号。两次一致记 doubleRead；不一致取更悲观的那次，并标 conflict（后面判定时变成「请老师看一眼」）。
+ */
+import type { TeacherMark } from '../../shared/grading'
+import { sameAnswer, isUnreadable } from './verdict.ts'
+
+/** 模型读出来的一道题，加上它来自哪张横条（条在页面上的位置） */
+export interface RawItem {
+  photo: number
+  page: number
+  /** 第几栏（从左往右，0 开始） */
+  col: number
+  /** 栏在页面上的左右范围（0–1） */
+  colX: [number, number]
+  /** 这条在页面上的上下范围（0–1） */
+  stripY: [number, number]
+  sec: string
+  no: string
+  teacher: TeacherMark
+  teacherEvidence: string
+  student: string
+  aiAnswer: string
+  aiSure: boolean
+  stem: string
+  /** 题号那一行在条内的垂直位置 0–1；模型没给为 null */
+  y: number | null
+  note: string
+  /** 这条的「所在大题」本机识别文字（判断听力用） */
+  secText?: string
+}
+
+export interface MergedItem extends RawItem {
+  /** 页面上的垂直位置（0–1），读不出为 null */
+  absY: number | null
+  doubleRead: boolean
+  /** 两次读的不一致 */
+  conflict: boolean
+}
+
+const CN_NUM: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }
+const ROMAN_CHARS: Record<string, string> = { Ⅰ: 'I', Ⅱ: 'II', Ⅲ: 'III', Ⅳ: 'IV', Ⅴ: 'V', Ⅵ: 'VI', Ⅶ: 'VII', Ⅷ: 'VIII', Ⅸ: 'IX', Ⅹ: 'X' }
+const ROMAN_VAL: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 }
+
+/** 大题号归一："三" / "3" / "III" / "Ⅲ" / "第三大题" / "三、" 都变成 "3"；认不出（比如「听力部分」）就原样去标点小写；空就是空 */
+export function normSec(raw: string): string {
+  let s = String(raw ?? '').normalize('NFC').trim()
+  if (!s) return ''
+  s = s.replace(/[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]/g, c => ROMAN_CHARS[c])
+  s = s.replace(/[\s、.．,，:：)）(（]/g, '')
+  const m1 = /^第?(\d{1,2})(?:大题|部分|题|节)?/.exec(s)
+  if (m1) return String(Number(m1[1]))
+  const m2 = /^第?([一二三四五六七八九十]{1,2})(?:大题|部分|题|节)?/.exec(s)
+  if (m2) {
+    const t = m2[1]
+    // 十一、十二 …
+    if (t.length === 2 && t[0] === '十') return String(10 + CN_NUM[t[1]])
+    if (t.length === 2 && t[1] === '十') return String(CN_NUM[t[0]] * 10)
+    if (t.length === 1) return String(CN_NUM[t])
+  }
+  const m3 = /^(?:第)?(VIII|VII|VI|IV|IX|III|II|V|X|I)(?![A-Za-z])/i.exec(s)
+  if (m3) return String(ROMAN_VAL[m3[1].toUpperCase()])
+  return s.toLowerCase()
+}
+
+/** 小题号归一："(4)" / "4." / "４" → "4"；没有数字就原样去标点小写 */
+export function normNo(raw: string): string {
+  const s = String(raw ?? '').normalize('NFKC').trim()
+  const m = /\d+/.exec(s)
+  if (m) return String(Number(m[0]))
+  return s.replace(/[\s.、,，:：()（）]/g, '').toLowerCase()
+}
+
+/** 条内位置换成页面上的位置 */
+export function absY(it: Pick<RawItem, 'y' | 'stripY'>): number | null {
+  if (it.y === null || !Number.isFinite(it.y)) return null
+  const y = Math.min(1, Math.max(0, it.y))
+  return it.stripY[0] + y * (it.stripY[1] - it.stripY[0])
+}
+
+/** 悲观程度：错 > 看不清 > 没记号 > 对 */
+const PESSIMISM: Record<TeacherMark, number> = { wrong: 3, unclear: 2, none: 1, right: 0 }
+
+/** 同一道题的两次读法一致吗：老师批改、学生答案、AI 答案都要一样 */
+function consistent(a: RawItem, b: RawItem): boolean {
+  if (a.teacher !== b.teacher) return false
+  const ua = isUnreadable(a.student), ub = isUnreadable(b.student)
+  if (ua !== ub) return false
+  if (!ua && !sameAnswer(a.student, b.student) && !(a.student.trim() === '' && b.student.trim() === '')) return false
+  const x = a.aiAnswer.trim(), y = b.aiAnswer.trim()
+  return x === y || sameAnswer(x, y)
+}
+
+/** 两次读的取舍：老师批改更悲观的那次；一样悲观就取学生答案读得出的那次，再取 AI 有把握的 */
+function pickPessimistic(a: RawItem, b: RawItem): RawItem {
+  const d = PESSIMISM[a.teacher] - PESSIMISM[b.teacher]
+  if (d !== 0) return d > 0 ? a : b
+  const ra = isUnreadable(a.student) ? 0 : 1, rb = isUnreadable(b.student) ? 0 : 1
+  if (ra !== rb) return ra > rb ? a : b
+  if (a.aiSure !== b.aiSure) return a.aiSure ? a : b
+  return a
+}
+
+/**
+ * 合并。输入顺序不限；返回按「照片 → 页 → 栏 → 页面上的位置」排好的题。
+ * 大题号为空时，用同一页同一栏里、位置在它前面最近的一道有大题号的题推断（读不出位置的按条的先后）。
+ */
+export function mergeItems(raw: RawItem[]): MergedItem[] {
+  const items: MergedItem[] = raw.map(r => ({ ...r, absY: absY(r), doubleRead: false, conflict: false }))
+  // 先按位置排（读不出位置的用条的中点代替，只用来排序和推断大题号）
+  const sortY = (i: MergedItem) => i.absY ?? (i.stripY[0] + i.stripY[1]) / 2
+  const order = (a: MergedItem, b: MergedItem) => a.photo - b.photo || a.page - b.page || a.col - b.col || sortY(a) - sortY(b)
+  items.sort(order)
+
+  // 推断空的大题号
+  const secOf = new Map<MergedItem, string>()
+  let last: { key: string; sec: string } | null = null
+  for (const it of items) {
+    const key = `${it.photo}/${it.page}/${it.col}`
+    if (last && last.key !== key) last = null
+    const own = normSec(it.sec)
+    if (own) { last = { key, sec: own }; secOf.set(it, own) }
+    else secOf.set(it, last ? last.sec : '')
+  }
+
+  const out: MergedItem[] = []
+  for (const it of items) {
+    const sec = secOf.get(it)!
+    const no = normNo(it.no)
+    const dup = out.find(o => {
+      if (o.photo !== it.photo || o.page !== it.page || o.col !== it.col) return false
+      if (secOf.get(o) !== sec || normNo(o.no) !== no) return false
+      // 同一道题在两条里的位置相差不会超过一条的重叠范围；差太远是别的大题里的同号题
+      if (o.absY !== null && it.absY !== null && Math.abs(o.absY - it.absY) > 0.12) return false
+      return true
+    })
+    if (!dup) { out.push(it); continue }
+    secOf.set(dup, sec)
+    if (consistent(dup, it)) {
+      dup.doubleRead = true
+      if (dup.absY !== null && it.absY !== null) dup.absY = (dup.absY + it.absY) / 2
+      else if (dup.absY === null) dup.absY = it.absY
+      // 题干取更长的那份
+      if (it.stem.length > dup.stem.length) dup.stem = it.stem
+      if (it.aiSure && !dup.aiSure) dup.aiSure = true
+    } else {
+      const keep = pickPessimistic(dup, it)
+      const idx = out.indexOf(dup)
+      const merged: MergedItem = { ...keep, absY: dup.absY !== null && it.absY !== null ? (dup.absY + it.absY) / 2 : (dup.absY ?? it.absY), doubleRead: false, conflict: true }
+      secOf.set(merged, sec)
+      out[idx] = merged
+    }
+  }
+  // 补上推断出的大题号（给后面存库用）
+  return out.map(o => ({ ...o, sec: secOf.get(o) || o.sec })).sort(order)
+}

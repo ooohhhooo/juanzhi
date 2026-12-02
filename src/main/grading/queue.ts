@@ -1,0 +1,165 @@
+/**
+ * 批改卷自己的队列：一次跑一份，和试卷解析队列互不阻塞。
+ * 上传时把照片复制进 <数据目录>/grading/<paperId>/src-<n>.<后缀>，然后排队；启动时把上次被中断的卷子标成失败，老师点「重试」就能重跑。
+ */
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { getDb } from '../db'
+import { notifyDataChanged, sendProgress } from '../events'
+import { isPathAllowed } from '../allowedPaths'
+import { refreshPower, registerBusySource } from '../power'
+import { log, shortId } from '../log'
+import type { GradeBatchReq, GradeUploadReq } from '../../shared/grading'
+import { GradeCancelled, GradeError, runGradePaper } from './pipeline'
+import { createPaper, getPaperRow, gradingDir, removePaper, rmPaperFiles, saveStudent, setPaperStatus } from './store'
+
+const PHOTO_EXT = ['.jpg', '.jpeg', '.png', '.heic', '.webp']
+const MAX_PHOTOS = 6
+const MAX_PHOTO_BYTES = 60 * 1024 * 1024
+
+const waiting: string[] = []
+let current: { id: string; abort: AbortController } | null = null
+let running = false
+
+registerBusySource(() => current !== null || waiting.length > 0)
+
+export function isGradingActive(paperId: string): boolean {
+  return current?.id === paperId || waiting.includes(paperId)
+}
+
+async function drain(): Promise<void> {
+  if (running) return
+  running = true
+  try {
+    while (waiting.length > 0) {
+      const id = waiting.shift()!
+      if (!getPaperRow(id)) continue
+      const abort = new AbortController()
+      current = { id, abort }
+      notifyDataChanged('grading')
+      refreshPower()
+      const t0 = Date.now()
+      log.info('grading', '开始处理批改卷', { paper: shortId(id) })
+      try {
+        await runGradePaper(id, { signal: abort.signal, onProgress: sendProgress })
+        log.info('grading', '批改卷处理完成', { paper: shortId(id), ms: Date.now() - t0 })
+      } catch (e) {
+        if (getPaperRow(id)) {
+          if (e instanceof GradeCancelled) setPaperStatus(id, 'failed', '已取消，可以点「重试」重新处理')
+          else if (e instanceof GradeError) setPaperStatus(id, 'failed', e.message)
+          else setPaperStatus(id, 'failed', `处理时出了问题，可以点「重试」再来一次（${String((e as Error).message ?? e).slice(0, 120)}）`)
+        }
+        log.warn('grading', '批改卷处理失败', { paper: shortId(id), ms: Date.now() - t0 })
+        console.warn(`[grading] 处理失败 ${shortId(id)}: ${(e as Error).message}`)
+      }
+      current = null
+      notifyDataChanged('grading')
+      refreshPower()
+    }
+  } finally {
+    running = false
+    current = null
+    refreshPower()
+  }
+}
+
+export function enqueueGrading(paperId: string): void {
+  if (isGradingActive(paperId)) return
+  setPaperStatus(paperId, 'queued', '排队中')
+  waiting.push(paperId)
+  notifyDataChanged('grading')
+  void drain()
+}
+
+/** 取消：排队中的直接移出，正在跑的中止。返回有没有找到 */
+export function cancelGrading(paperId: string): boolean {
+  const i = waiting.indexOf(paperId)
+  if (i >= 0) { waiting.splice(i, 1); return true }
+  if (current?.id === paperId) { current.abort.abort(); return true }
+  return false
+}
+
+/** 删卷子：先让正在跑的停下，再删库和中间图 */
+export function removeGradingPaper(paperId: string): void {
+  cancelGrading(paperId)
+  removePaper(paperId)
+  notifyDataChanged('grading')
+}
+
+/** 重试 / 重新分析：处理中的不能重来 */
+export function retryGrading(paperId: string): void {
+  if (!getPaperRow(paperId)) throw new Error('找不到这份卷子')
+  if (isGradingActive(paperId)) throw new Error('这份卷子正在处理中')
+  enqueueGrading(paperId)
+}
+
+/** 启动时：上次被强杀 / 崩溃留下的处理中卷子标成失败，可以重试 */
+export function recoverInterruptedGrading(): void {
+  try {
+    const r = getDb().prepare("UPDATE grade_papers SET status = 'failed', status_text = '上次处理被中断，请点「重试」' WHERE status IN ('queued', 'preparing', 'reading', 'analyzing')").run()
+    if (r.changes > 0) console.log(`[grading] 已把 ${r.changes} 份中断的批改卷标记为失败`)
+  } catch (e) {
+    console.warn(`[grading] 恢复中断的批改卷失败: ${(e as Error).message}`)
+  }
+}
+
+// ───────────────────────── 上传 ─────────────────────────
+
+async function checkPhoto(p: string): Promise<string> {
+  if (!path.isAbsolute(p)) throw new Error('照片路径无效')
+  const ext = path.extname(p).toLowerCase()
+  if (!PHOTO_EXT.includes(ext)) throw new Error(`不支持的照片类型：${ext || '（没有后缀）'}，请用 JPG、PNG 或 HEIC`)
+  if (!isPathAllowed(p)) throw new Error('这张照片没有经过授权：请通过选择文件或拖进窗口的方式添加')
+  const st = await fsp.stat(p).catch(() => null)
+  if (!st || !st.isFile()) throw new Error('照片文件不存在')
+  if (st.size > MAX_PHOTO_BYTES) throw new Error('照片太大了（超过 60 MB）')
+  return ext
+}
+
+/** 一份卷子：复制照片、建记录、排队。返回 paperId */
+export async function uploadGradePaper(req: GradeUploadReq): Promise<string> {
+  const photos = req.photos ?? []
+  if (photos.length < 1) throw new Error('请先选择照片')
+  if (photos.length > MAX_PHOTOS) throw new Error(`一份卷子最多 ${MAX_PHOTOS} 张照片`)
+  const exts: string[] = []
+  for (const p of photos) exts.push(await checkPhoto(p))
+  const id = createPaper({ studentId: req.studentId, subject: req.subject, title: req.title, examDate: req.examDate, photoCount: photos.length })
+  try {
+    const dir = gradingDir(id)
+    await fsp.mkdir(dir, { recursive: true })
+    for (const [i, p] of photos.entries()) await fsp.copyFile(p, path.join(dir, `src-${i}${exts[i]}`))
+  } catch (e) {
+    rmPaperFiles(id)
+    getDb().prepare('DELETE FROM grade_papers WHERE id = ?').run(id)
+    throw new Error(`复制照片失败：${(e as Error).message}`)
+  }
+  notifyDataChanged('grading', 'students')
+  enqueueGrading(id)
+  return id
+}
+
+/** 批量上传：一次多个学员、多份卷子。newStudentName 有值就当场建学员。某一组失败不影响别的组：返回成功的，失败的原因合在 errors 里 */
+export async function uploadGradeBatch(req: GradeBatchReq): Promise<{ paperIds: string[]; errors: string[] }> {
+  if (!req.groups?.length) throw new Error('请先添加要上传的卷子')
+  const paperIds: string[] = []
+  const errors: string[] = []
+  for (const [k, g] of req.groups.entries()) {
+    try {
+      let studentId = g.studentId
+      if (!studentId) {
+        const name = (g.newStudentName ?? '').trim()
+        if (!name) throw new Error('没有选学员，也没有填新学员的名字')
+        studentId = saveStudent({ name }).id
+      }
+      paperIds.push(await uploadGradePaper({ studentId, photos: g.photos, title: g.title, examDate: g.examDate, subject: req.subject }))
+    } catch (e) {
+      errors.push(`第 ${k + 1} 份：${(e as Error).message}`)
+    }
+  }
+  if (!paperIds.length) throw new Error(errors.join('；') || '上传失败')
+  return { paperIds, errors }
+}
+
+/** 给测试用：中间图目录是否存在 */
+export const hasWorkDir = (paperId: string): boolean => fs.existsSync(gradingDir(paperId))
