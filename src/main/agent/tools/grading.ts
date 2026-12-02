@@ -7,6 +7,8 @@ import { z } from 'zod'
 import type { ToolDef } from '../types.ts'
 import { sessionSubject } from '../store.ts'
 import { computeKpStates } from '../../grading/kp-state.ts'
+import { scrub } from '../../grading/analyze-core.ts'
+import { rightAnswerOf } from '../../../shared/grading.ts'
 import type { Verdict } from '../../../shared/grading.ts'
 
 const oneLine = (s: unknown, n: number): string => {
@@ -46,14 +48,17 @@ export const studentReport: ToolDef = {
     const db = ctx.db
     const subject = sessionSubject(db, ctx.sessionId)
     let stu: any
-    try { stu = db.prepare('SELECT id, code, grade FROM students WHERE code = ?').get(a.code) } catch { return { text: NO_TABLE, count: 0 } }
+    try { stu = db.prepare('SELECT id, code, name, grade FROM students WHERE code = ?').get(a.code) } catch { return { text: NO_TABLE, count: 0 } }
     if (!stu) return { text: `没有代号是「${a.code}」的学员。先用 student_list 看有哪些学员。`, count: 0 }
-    const papers = db.prepare('SELECT id, title, exam_date, score_written, status FROM grade_papers WHERE student_id = ? AND subject = ? ORDER BY exam_date DESC, created_at DESC').all(stu.id, subject) as any[]
+    const papers = db.prepare("SELECT id, exam_date, score_written, status, name_hint FROM grade_papers WHERE student_id = ? AND subject = ? AND status IN ('review', 'done') ORDER BY exam_date DESC, created_at DESC").all(stu.id, subject) as any[]
     if (!papers.length) return { text: `${stu.code} 还没有分析过的卷子。`, count: 0 }
+    // 真名和卷头读到的名字都不能出现在给模型的内容里：统一换成代号
+    const names = [String(stu.name ?? ''), ...papers.map(p => String(p.name_hint ?? ''))].map(x => x.trim()).filter(x => x.length >= 2)
+    const clean = (t: unknown, n: number): string => scrub(oneLine(t, n), stu.code, names)
     const kpName = new Map<string, { name: string; plain: string }>()
     for (const r of db.prepare('SELECT code, name, plain FROM kps').all() as any[]) kpName.set(r.code, { name: String(r.name ?? ''), plain: String(r.plain ?? '') })
-    const items = db.prepare(`SELECT i.paper_id AS paperId, p.exam_date AS examDate, i.kp_main AS kp, i.verdict AS verdict, i.sec AS sec, i.no AS no, i.stem AS stem, i.student_answer AS mine, i.ai_answer AS right
-      FROM grade_items i JOIN grade_papers p ON p.id = i.paper_id WHERE p.student_id = ? AND p.subject = ? ORDER BY p.exam_date, i.id`).all(stu.id, subject) as any[]
+    const items = db.prepare(`SELECT i.paper_id AS paperId, p.exam_date AS examDate, i.kp_main AS kp, i.verdict AS verdict, i.sec AS sec, i.no AS no, i.stem AS stem, i.student_answer AS mine, i.ai_answer AS aiAnswer
+      FROM grade_items i JOIN grade_papers p ON p.id = i.paper_id WHERE p.student_id = ? AND p.subject = ? AND p.status IN ('review', 'done') ORDER BY p.exam_date, i.id`).all(stu.id, subject) as any[]
     const states = computeKpStates(items.map(i => ({ paperId: i.paperId, examDate: i.examDate, kp: i.kp, verdict: i.verdict as Verdict })), kpName)
     const out: string[] = [`学员 ${stu.code}${stu.grade ? `（${stu.grade} 年级）` : ''}，共 ${papers.length} 份卷子，最近一份是 ${papers[0].exam_date}。`]
     for (const key of ['weak', 'fixed', 'ok'] as const) {
@@ -64,10 +69,10 @@ export const studentReport: ToolDef = {
     }
     for (const p of papers.slice(0, a.papers ?? 3)) {
       const wrong = items.filter(i => i.paperId === p.id && (i.verdict === 'wrong' || i.verdict === 'half'))
-      out.push(`\n【${p.exam_date}《${oneLine(p.title, 30) || '批改卷'}》${p.score_written ? ` 卷面分数 ${p.score_written}` : ''}】错题 ${wrong.length} 道${p.status === 'review' ? '（还有题老师没确认）' : ''}`)
+      out.push(`\n【${p.exam_date}的批改卷${p.score_written ? ` 卷面分数 ${clean(p.score_written, 10)}` : ''}】错题 ${wrong.length} 道${p.status === 'review' ? '（还有题老师没确认）' : ''}`)
       for (const i of wrong.slice(0, 20)) {
-        const right = ['', '?', '听力'].includes(String(i.right).trim()) ? '（未知）' : oneLine(i.right, 40)
-        out.push(`- ${i.sec ? `${oneLine(i.sec, 10)} ` : ''}第 ${i.no || '?'} 题｜${oneLine(i.stem, 40)}｜孩子写：${oneLine(i.mine, 30) || '（看不清）'}｜正确：${right}｜${oneLine(kpName.get(i.kp)?.plain || kpName.get(i.kp)?.name, 40) || '知识点未标'}`)
+        const right = clean(rightAnswerOf({ verdict: i.verdict, studentAnswer: String(i.mine ?? ''), aiAnswer: String(i.aiAnswer ?? '') }), 40) || '（未知）'
+        out.push(`- ${i.sec ? `${clean(i.sec, 10)} ` : ''}第 ${clean(i.no, 10) || '?'} 题｜${clean(i.stem, 40)}｜孩子写：${clean(i.mine, 30) || '（看不清）'}｜正确：${right}｜${clean(kpName.get(i.kp)?.plain || kpName.get(i.kp)?.name, 40) || '知识点未标'}`)
       }
     }
     return { text: out.join('\n'), count: states.length }

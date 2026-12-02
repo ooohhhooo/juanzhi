@@ -6,8 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const BANNED = [['猿', '辅导'], ['卓', '越'], ['全', '能线'], ['全', '能课'], ['卓越', '线']].map(p => p.join(''))
-const BANNED_EXACT = [['卓', '越'].join('')]   // 单独的「卓越」也不要（课程线名）；「全能」是常见词，只禁“全能线 / 全能课”
+const BANNED = [['猿', '辅导'], ['卓', '越'], ['全', '能线'], ['全', '能课'], ['卓越', '线'], ['全', '能']].map(p => p.join(''))
+const BANNED_EXACT = [['卓', '越'].join('')]   // 单独的「卓越」也不要（课程线名）；「全能」也禁（课程线名，12-02 起从全能线 / 全能课放宽到单独的「全能」）
 const SKIP_DIRS = new Set(['node_modules', '.git', 'out', 'release', 'dist', '.claude', '.impeccable'])
 const SKIP_FILES = new Set(['M9-公测版设计方案.md', 'no-hardcoded-course.test.mjs'])
 const SCAN_ROOTS = ['src', 'tests', 'docs', 'skills', 'scripts', 'README.md', 'README.en.md', 'DESIGN.md', 'PRODUCT.md', 'package.json']

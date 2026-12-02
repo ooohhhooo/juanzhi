@@ -263,6 +263,7 @@ export function registerDataIpc(): void {
     const dbFile = path.join(target, 'db.sqlite')
     const filesTarget = path.join(target, 'files')
     const backupsTarget = path.join(target, 'backups')
+    const gradingTarget = path.join(target, 'grading')
     try {
       fs.mkdirSync(target, { recursive: true })
       fs.writeFileSync(path.join(target, MIGRATING_MARK), new Date().toISOString())   // 进程在迁移中途被杀时，这个目录不会被当成「已有的数据目录」
@@ -279,6 +280,16 @@ export function registerDataIpc(): void {
         const b = copyDirSync(oldBackups, backupsTarget, () => undefined)
         backupFiles = b.files; backupBytes = b.bytes
       }
+      // 批改卷的原图和页面图（grading/）也要带走，否则换目录后结果页的照片、重新读照片都没了；复制完核对个数和大小
+      const oldGrading = path.join(getDataDir(), 'grading')
+      let gradingFiles = 0
+      if (fs.existsSync(oldGrading)) {
+        progress({ op: 'move', phase: 'files' })
+        const g = copyDirSync(oldGrading, gradingTarget, () => undefined)
+        const src = countDir(oldGrading)
+        if (g.files !== src.files || g.bytes !== src.bytes) throw new Error(`批改卷照片复制后不完整（${g.files}/${src.files} 个文件）`)
+        gradingFiles = g.files
+      }
       // 核对：新库能打开、试卷数一致
       const t = openSqlite(dbFile, { readOnly: true })
       try {
@@ -291,10 +302,10 @@ export function registerDataIpc(): void {
       cancelCourseJobs()
       setRestartPending({ target, oldDir: getDataDir() })
       dirChoice = null
-      return { restartRequired: true, mode, target, oldDir: getDataDir(), files: copied.files, bytes: copied.bytes, backupFiles, backupBytes }
+      return { restartRequired: true, mode, target, oldDir: getDataDir(), files: copied.files, bytes: copied.bytes, backupFiles, backupBytes, gradingFiles }
     } catch (e) {
       // 失败：把已经写进目标目录的东西清掉（目标原来是空的），配置没有改，继续用原来的目录
-      try { fs.rmSync(dbFile, { force: true }); fs.rmSync(`${dbFile}-wal`, { force: true }); fs.rmSync(`${dbFile}-shm`, { force: true }); fs.rmSync(filesTarget, { recursive: true, force: true }); fs.rmSync(backupsTarget, { recursive: true, force: true }); fs.rmSync(path.join(target, MIGRATING_MARK), { force: true }) } catch { /* 尽力而为 */ }
+      try { fs.rmSync(dbFile, { force: true }); fs.rmSync(`${dbFile}-wal`, { force: true }); fs.rmSync(`${dbFile}-shm`, { force: true }); fs.rmSync(filesTarget, { recursive: true, force: true }); fs.rmSync(backupsTarget, { recursive: true, force: true }); fs.rmSync(gradingTarget, { recursive: true, force: true }); fs.rmSync(path.join(target, MIGRATING_MARK), { force: true }) } catch { /* 尽力而为 */ }
       throw new Error(`迁移没有完成，原来的数据目录没有变化：${(e as Error).message}`)
     }
   }))
@@ -320,6 +331,17 @@ export function registerDataIpc(): void {
     notifyDataChanged('papers', 'questions', 'pages', 'analysis', 'reports')
     return r
   }))
+}
+
+/** 一个目录下的文件个数和总字节（复制后核对用，不跟符号链接，和 copyDirSync 的口径一致） */
+function countDir(dir: string): { files: number; bytes: number } {
+  let files = 0, bytes = 0
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, ent.name)
+    if (ent.isSymbolicLink()) continue
+    if (ent.isDirectory()) { const r = countDir(p); files += r.files; bytes += r.bytes } else if (ent.isFile()) { files++; bytes += fs.statSync(p).size }
+  }
+  return { files, bytes }
 }
 
 /** 选中的目录能做什么：迁移到这里（空目录）/ 直接使用（已有数据）/ 不行（原因） */

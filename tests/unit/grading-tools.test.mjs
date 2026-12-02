@@ -52,11 +52,30 @@ I('p3', '1', 'GR.PLU', 'wrong')
   assert.ok(r.text.includes('孩子写：go') && r.text.includes('正确：goes'))
   assert.ok(r.text.includes('孩子写：tomatos') && r.text.includes('正确：tomatoes'))
   assert.ok(!r.text.includes('GR.PLU'), '不出现知识点代码')
-  assert.ok(r.text.indexOf('2026-11-20《期中》') < r.text.indexOf('2026-09-10《开学测》'), '最近的卷子在前')
+  assert.ok(r.text.indexOf('2026-11-20的批改卷') < r.text.indexOf('2026-09-10的批改卷'), '最近的卷子在前')
   const one = await run(studentReport, { code: '学员A001', papers: 1 })
   assert.ok(!one.text.includes('tomatos'), '只看最近 1 份')
+  assert.ok(!r.text.includes('期中') && !r.text.includes('开学测'), '不输出考试名称，只有日期')
   assert.ok((await run(studentReport, { code: '学员A009' })).text.includes('没有代号是'))
   assert.ok((await run(studentReport, { code: '学员A003' })).text.includes('还没有分析过的卷子'))
+}
+
+// 真名 / 卷头名字抹成代号、不输出考试名称、只取 review / done 的卷子
+{
+  db.prepare("INSERT INTO students (id, code, name, grade) VALUES ('s4', '学员A004', '张三丰', 4)").run()
+  db.prepare("INSERT INTO grade_papers (id, student_id, subject, title, exam_date, status, name_hint) VALUES ('q1', 's4', 'english', '张三丰期中卷', '2026-11-01', 'review', '赵云龙')").run()
+  db.prepare("INSERT INTO grade_papers (id, student_id, subject, title, exam_date, status) VALUES ('q2', 's4', 'english', '失败的卷', '2026-11-05', 'failed')").run()
+  db.prepare("INSERT INTO grade_papers (id, student_id, subject, title, exam_date, status) VALUES ('q3', 's4', 'english', '处理中的卷', '2026-11-06', 'reading')").run()
+  const J = (pid, no, stem, mine, ai, verdict) => db.prepare("INSERT INTO grade_items (paper_id, photo, page, seq, sec, no, stem, teacher_mark, student_answer, ai_answer, verdict, source, kp_main) VALUES (?, 0, 0, ?, '一', ?, ?, 'wrong', ?, ?, ?, 'both', 'GR.PLU')").run(pid, ++seq, no, stem, mine, ai, verdict)
+  J('q1', '1', '张三丰 likes tomatoes', '赵云龙', 'tomatoes', 'wrong')
+  J('q1', '2', '听力判断', '√', '听力', 'wrong')
+  J('q2', '1', '失败卷里的错题', 'zz', 'yy', 'wrong')
+  J('q3', '1', '处理中卷里的错题', 'zz', 'yy', 'wrong')
+  const r = await run(studentReport, { code: '学员A004' })
+  assert.ok(!/张三丰|赵云龙/.test(r.text), '真名和卷头名字都换成代号：' + r.text)
+  assert.ok(r.text.includes('学员A004 likes tomatoes'))
+  assert.ok(!r.text.includes('期中卷') && !r.text.includes('2026-11-05') && !r.text.includes('失败卷里') && !r.text.includes('处理中卷里'), '失败 / 处理中的卷子不输出')
+  assert.ok(r.text.includes('孩子写：√') && r.text.includes('正确：×'), '听力判断题判错，推出正确答案是反面')
 }
 
 console.log('grading-tools.test ✓')

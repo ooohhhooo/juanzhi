@@ -155,7 +155,7 @@ function handleLockRequest(cmd: string): { result: string } {
   return { result: 'quitting' }
 }
 
-if (process.env.EWB_GRADE_LAB) {
+if (process.env.EWB_GRADE_LAB && !app.isPackaged) {
   // 批改卷识别实验台（只在开发时用，见 grading/lab.ts）：不开窗口、不抢单实例锁，跑完就退出
   app.whenReady().then(async () => {
     try {

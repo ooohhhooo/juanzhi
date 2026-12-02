@@ -3,7 +3,7 @@ import type { CourseHit, GradeItem, GradePaper, GradeResult, Student, StudentKpS
 
 type G = Window['api']['grading']
 
-const course = (lesson: string, title: string): CourseHit => ({ outlineId: 'o1', outlineName: '全能英语', levelName: '3级', lessonLabel: lesson, lessonTitle: title })
+const course = (lesson: string, title: string): CourseHit => ({ outlineId: 'o1', outlineName: '示例英语课程', levelName: '3级', lessonLabel: lesson, lessonTitle: title })
 
 const students: Student[] = [
   { id: 's1', code: '学员A001', name: '小宇', grade: 3, school: '实验小学', note: '', paperCount: 3, lastExamDate: '2026-11-20', createdAt: '2026-09-01' },
@@ -81,7 +81,7 @@ export const mockGrading: G = {
   nameHint: async p => ({ nameHint: /小宇/.test(p) ? '小宇' : /new/.test(p) ? '王小明' : '' }),
   papers: async sid => papers.filter(p => !sid || p.studentId === sid),
   result: async pid => resultOf(pid),
-  review: async reqs => { for (const r of reqs) { const it = items.find(i => i.id === r.itemId); if (it) { it.verdict = r.verdict; it.source = 'human'; it.reviewReason = null } } const p = papers.find(x => x.id === 'p2'); if (p) { p.counts = cnt(items.filter(i => i.verdict === 'right').length, items.filter(i => i.verdict === 'wrong').length, items.filter(i => i.source === 'pending').length); if (!p.counts.pending) p.status = 'done' } return resultOf('p2') },
+  review: async reqs => { for (const r of reqs) { const it = items.find(i => i.id === r.itemId); if (it) { it.verdict = r.verdict; it.source = 'human'; it.reviewReason = null } } const p = papers.find(x => x.id === 'p2'); if (p) { p.counts = cnt(items.filter(i => i.verdict === 'right').length, items.filter(i => i.verdict === 'wrong').length, items.filter(i => i.source === 'pending').length); if (!p.counts.pending) p.status = 'done' } return { ...resultOf('p2'), textsUpdated: true } },
   paperUpdate: async (id, patch) => { const p = papers.find(x => x.id === id)!; Object.assign(p, patch); return p },
   paperRemove: async id => { const i = papers.findIndex(p => p.id === id); if (i >= 0) papers.splice(i, 1); return true },
   retry: async id => { const p = papers.find(x => x.id === id); if (p) p.status = 'preparing'; return true },
