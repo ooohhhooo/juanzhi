@@ -18,7 +18,8 @@ export const REASON_PLAIN: Record<ReviewReason, string> = {
   conflict: '老师的批改和答案对不上',
   mark_unclear: '红笔看不清',
   answer_unclear: '孩子写的答案看不清',
-  photo_small: '照片太小，看不清'
+  photo_small: '照片太小，看不清',
+  reads_differ: '照片太糊，两次看到的批改不一样'
 }
 
 export function studentName(s: Pick<Student, 'name' | 'code'>): string {
@@ -101,7 +102,8 @@ export function friendlyPathErr(m: string): string {
 
 export const PHOTO_EXT = /\.(jpe?g|png|heic|heif|webp)$/i
 
-/** 待确认的题里，老师批改已经读出来（对 / 错）的，给出建议；红笔看不清或没记号的没有建议 */
-export function suggestOf(it: Pick<GradeItem, 'teacherMark'>): 'right' | 'wrong' | null {
+/** 待确认的题里，老师批改已经读出来（对 / 错）的，给出建议；红笔看不清、没记号、两次读法不一样的没有建议 */
+export function suggestOf(it: Pick<GradeItem, 'teacherMark' | 'reviewReason'>): 'right' | 'wrong' | null {
+  if (it.reviewReason === 'reads_differ') return null
   return it.teacherMark === 'right' ? 'right' : it.teacherMark === 'wrong' ? 'wrong' : null
 }

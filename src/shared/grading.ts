@@ -20,7 +20,8 @@ export type TeacherMark = 'right' | 'wrong' | 'none' | 'unclear'
 export type VerdictSource = 'both' | 'mark' | 'human' | 'pending'
 
 /** 为什么要请老师看（pending 时） */
-export type ReviewReason = 'conflict' | 'mark_unclear' | 'answer_unclear' | 'photo_small'
+/** reads_differ：同一道题读了两次，两次看到的老师批改不一样（照片太糊），不给建议 */
+export type ReviewReason = 'conflict' | 'mark_unclear' | 'answer_unclear' | 'photo_small' | 'reads_differ'
 
 export interface GradeItem {
   id: number

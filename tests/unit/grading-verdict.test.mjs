@@ -51,13 +51,13 @@ assert.equal(d({ teacherMark: 'right', photoSmall: true }).source, 'both')
 // 小图但被两条横条读到且两次一致：只凭红笔也能自动定；两次不一致按冲突请人看
 assert.deepEqual(d({ aiAnswer: '听力', teacherMark: 'right', photoSmall: true, doubleRead: true }), { verdict: 'right', source: 'mark', reviewReason: null })
 assert.deepEqual(d({ aiAnswer: '听力', teacherMark: 'wrong', photoSmall: true, doubleRead: true }), { verdict: 'wrong', source: 'mark', reviewReason: null })
-assert.equal(d({ aiAnswer: '听力', teacherMark: 'right', photoSmall: true, doubleRead: true, mergeConflict: true }).reviewReason, 'conflict')
+assert.equal(d({ aiAnswer: '听力', teacherMark: 'right', photoSmall: true, doubleRead: true, mergeConflict: true }).reviewReason, 'reads_differ')
 assert.equal(d({ aiAnswer: '听力', teacherMark: 'unclear', photoSmall: true, doubleRead: true }).reviewReason, 'mark_unclear')
 assert.equal(d({ aiAnswer: '听力', teacherMark: 'none', photoSmall: true }).reviewReason, 'mark_unclear', '本来就要看的保留原因')
 
 // ───── 合并时两次读不一致 ─────
-assert.deepEqual(d({ mergeConflict: true, teacherMark: 'wrong' }), { verdict: 'wrong', source: 'pending', reviewReason: 'conflict' }, '有一次判错就按错')
-assert.deepEqual(d({ mergeConflict: true, teacherMark: 'right' }), { verdict: 'unknown', source: 'pending', reviewReason: 'conflict' })
+assert.deepEqual(d({ mergeConflict: true, teacherMark: 'wrong' }), { verdict: 'unknown', source: 'pending', reviewReason: 'reads_differ' }, '两次读法不一样：不定、不给建议')
+assert.deepEqual(d({ mergeConflict: true, teacherMark: 'right' }), { verdict: 'unknown', source: 'pending', reviewReason: 'reads_differ' })
 
 // ───── 可调规则 ─────
 {

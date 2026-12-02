@@ -65,7 +65,8 @@ const pending = (reason: ReviewReason, verdict: Verdict = 'unknown'): VerdictRes
 
 export function decideVerdict(i: VerdictInput): VerdictResult {
   // 两次读不一致：按更悲观的那次（有一次判错就按错），请人看
-  if (i.mergeConflict) return pending('conflict', i.teacherMark === 'wrong' ? 'wrong' : 'unknown')
+  // 两次读的不一致：说明照片上这道题看不准，不给建议，请老师对着照片看
+  if (i.mergeConflict) return pending('reads_differ')
 
   const ai = String(i.aiAnswer ?? '').trim()
   const aiCannot = i.isListening || AI_CANNOT.has(ai) || (RULES.unsureAiFallsBackToMark && !i.aiSure)
