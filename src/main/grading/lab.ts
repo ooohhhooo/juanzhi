@@ -9,9 +9,11 @@ import { app, nativeImage } from 'electron'
 import { chat } from '../ai/client'
 import { loadConfig, visionCreds } from '../ai/config'
 import { extractJson } from '../parse/schema'
+import { runGradeDry } from './pipeline'
+import { countItems } from './student-code'
 
 interface LabGroup { name: string; images: string[]; labels: string[] }
-interface LabJob { groups?: LabGroup[]; images: string[]; out: string; repeat?: number; model?: string; prompt?: string; minSide?: number }
+interface LabJob { pipeline?: string[]; groups?: LabGroup[]; images: string[]; out: string; repeat?: number; model?: string; prompt?: string; minSide?: number }
 
 function dataUrl(file: string, minLongSide: number): string {
   let img = nativeImage.createFromPath(file)
@@ -31,6 +33,14 @@ function dataUrl(file: string, minLongSide: number): string {
 export async function runGradeLab(jobPath: string): Promise<void> {
   const job = JSON.parse(fs.readFileSync(jobPath, 'utf8')) as LabJob
   fs.mkdirSync(job.out, { recursive: true })
+  if (job.pipeline?.length) {
+    // 整份卷子跑完整流程（不写库、不做 AI 分析）：把读出的题和判定写成 JSON，方便用真实 AI 回归
+    const t0 = Date.now()
+    const r = await runGradeDry(job.pipeline, path.join(job.out, 'work'), { signal: new AbortController().signal, onProgress: () => undefined })
+    fs.writeFileSync(path.join(job.out, 'pipeline.json'), JSON.stringify({ ms: Date.now() - t0, ...r, counts: countItems(r.items) }, null, 2))
+    process.stdout.write(`[lab] 流程跑完：${r.items.length} 道题，用时 ${Date.now() - t0}ms\n`)
+    return
+  }
   const cfg = loadConfig()
   const creds = visionCreds(cfg)
   if (!creds.key) throw new Error('测试数据目录里没有密钥')
