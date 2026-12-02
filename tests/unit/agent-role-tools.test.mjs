@@ -11,13 +11,14 @@ import { composeTools } from '../../src/main/agent/all-tools-core.ts'
 import { BUILTIN_TOOLS } from '../../src/main/agent/tools/builtin.ts'
 import { RESEARCH_TOOLS as RESEARCH_DEFS } from '../../src/main/agent/tools/research.ts'
 import { DATA_TOOLS as DATA_DEFS } from '../../src/main/agent/tools/data.ts'
+import { GRADING_TOOL_DEFS } from '../../src/main/agent/tools/grading.ts'
 
 const mcp = ['mcp_a_post', 'report_generate', 'paper_import']   // service 的动态名单里夹着这两个固定工具
 const role = id => ROLES.find(r => r.id === id)
 const names = (id, mcp = []) => new Set(roleToolNames(role(id), mcp))
 
 // 所有名单里的工具名都真实存在（含 composeTools 的数据 / 产出 / 连接器 + 试卷 / 报告）
-const known = new Set([...BUILTIN_TOOLS, ...DATA_DEFS, ...RESEARCH_DEFS].map(t => t.name))
+const known = new Set([...BUILTIN_TOOLS, ...DATA_DEFS, ...RESEARCH_DEFS, ...GRADING_TOOL_DEFS].map(t => t.name))
 const fakeConn = ['connectors_list', 'wecom_send'].map(name => ({ name, description: 'x', params: z.object({}), level: 'read', run: async () => ({ ok: true, message: '' }) }))
 fakeConn[1].level = 'external'; fakeConn[1].preview = async () => ({ target: 't', content: 'c' })
 for (const t of composeTools(fakeConn)) known.add(t.name)
