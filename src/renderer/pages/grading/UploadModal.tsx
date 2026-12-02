@@ -4,7 +4,7 @@ import { Images, Link2, Unlink, X } from 'lucide-react'
 import type { GradeBatchGroup, Student } from '../../../shared/grading'
 import { Btn, Icon } from '../../design'
 import { grading } from './gradingApi'
-import { PHOTO_EXT, plainErr, studentName, today } from './gradingText'
+import { PHOTO_EXT, friendlyPathErr, plainErr, studentName, today } from './gradingText'
 import { useInvalidateGrading } from './useGrading'
 
 /** 一张待上传的照片：path 是本机路径；url 只有拖进来的才有（用来显示缩略图） */
@@ -148,17 +148,29 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
   const missing = mode === 'many' ? groups.filter(g => !g[0].who).length : (who ? 0 : 1)
   const canSubmit = photos.length > 0 && missing === 0 && !busy && (mode === 'many' || photos.length <= MAX_PER_PAPER)
 
+  /** 这次提交时当场建的新学员：上传没成功、名下没有卷子的要删掉，别留空学员 */
+  const created = useRef(new Set<string>())
+  const dropEmptyNew = async () => {
+    for (const id of created.current) {
+      try { if (!(await grading.papers(id)).length) await grading.studentRemove(id) } catch { /* 清不掉就留着，不影响上传结果 */ }
+    }
+    created.current.clear()
+    void refresh()
+  }
+
   async function ensureStudent(v: string, cache: Map<string, string>): Promise<string> {
     if (!v.startsWith(NEW)) return v
     const hit = cache.get(v)
     if (hit) return hit
     const s = await grading.studentSave({ name: v.slice(NEW.length) })
     cache.set(v, s.id)
+    created.current.add(s.id)
     return s.id
   }
 
   const submit = async () => {
     setBusy(true)
+    created.current.clear()
     try {
       const cache = new Map<string, string>()
       if (mode === 'one') {
@@ -172,13 +184,15 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
           req.push({ studentId: id, photos: g.map(p => p.path), title: title.trim() || undefined, examDate: date || undefined })
         }
         const res = await grading.uploadBatch({ groups: req })
-        if (res.errors?.length) message.warning(`已加入分析 ${res.paperIds.length} 份，有 ${res.errors.length} 份没加进去：${res.errors[0]}`, 6)
+        if (res.errors?.length) message.warning(`已加入分析 ${res.paperIds.length} 份，有 ${res.errors.length} 份没加进去：${res.errors.slice(0, 5).map(friendlyPathErr).join('；')}`, 8)
         else message.success(`已加入分析：${req.length} 份卷子，可以接着做别的`)
       }
+      await dropEmptyNew()
       void refresh()
       onClose()
     } catch (e) {
       message.error(plainErr(e))
+      await dropEmptyNew()
       setBusy(false)
     }
   }

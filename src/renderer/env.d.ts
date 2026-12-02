@@ -556,10 +556,10 @@ interface ElectronAPI {
     nameHint(photoPath: string): Promise<{ nameHint: string }>
     papers(studentId?: string): Promise<import('../shared/grading').GradePaper[]>
     result(paperId: string): Promise<import('../shared/grading').GradeResult>
-    review(reqs: import('../shared/grading').GradeReviewReq[]): Promise<import('../shared/grading').GradeResult>
-    paperUpdate(id: string, patch: { title?: string; examDate?: string; grade?: number | null }): Promise<import('../shared/grading').GradePaper>
+    review(reqs: import('../shared/grading').GradeReviewReq[]): Promise<import('../shared/grading').GradeReviewResult>
+    paperUpdate(id: string, patch: { title?: string; examDate?: string; grade?: number | null; semester?: '上' | '下' | null; scoreWritten?: string | null; fullScore?: number | null }): Promise<import('../shared/grading').GradePaper>
     paperRemove(id: string): Promise<boolean>
-    retry(id: string): Promise<boolean>
+    retry(id: string, opts?: import('../shared/grading').GradeRetryOpts): Promise<boolean>
     kpStates(studentId: string): Promise<import('../shared/grading').StudentKpState[]>
     pageImage(paperId: string, photo: number, page: number): Promise<string | null>
     crop(itemId: number): Promise<string>

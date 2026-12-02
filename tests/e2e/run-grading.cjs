@@ -31,7 +31,9 @@ function startMock() {
   // 每张图 5 道题：A 对（红笔和答案一致）、B 错（一致）、C 红笔判对但答案不一致（要看一眼，建议对）、D 听力红笔看不清（要看一眼，没建议）、E 红笔判错但答案一致（要看一眼，建议错）
   const KINDS = [
     { teacher: 'right', student: 'goes', ai: 'goes' }, { teacher: 'wrong', student: 'go', ai: 'goes' },
-    { teacher: 'right', student: 'go', ai: 'goes' }, { teacher: 'unclear', student: '', ai: '听力' }, { teacher: 'wrong', student: 'goes', ai: 'goes' }
+    { teacher: 'right', student: 'go', ai: 'goes' }, { teacher: 'unclear', student: '', ai: '听力' }, { teacher: 'wrong', student: 'goes', ai: 'goes' },
+    // 听力判断题：学生写 ✗，红笔判错，AI 不知道答案 → 程序推出正确答案是 √
+    { teacher: 'wrong', student: '✗', ai: '听力' }
   ]
   const server = http.createServer((req, res) => {
     let raw = ''
@@ -59,11 +61,13 @@ function startMock() {
           if (!state.seq.has(h)) state.seq.set(h, state.seq.size)
           const s = state.seq.get(h)
           KINDS.forEach((t, j) => items.push({
-            img: k + 1, sec: '一、选择', no: String(s * 5 + j + 1), teacher: t.teacher, teacher_evidence: t.teacher === 'unclear' ? '' : '红笔', student: t.student,
-            ai_answer: t.ai, ai_sure: t.ai !== '听力', stem: 'She ___ to school every day.', y: 0.1 + j * 0.17, note: ''
+            img: k + 1, sec: '一、选择', no: String(s * 6 + j + 1), teacher: t.teacher, teacher_evidence: t.teacher === 'unclear' ? '' : '红笔', student: t.student,
+            ai_answer: t.ai, ai_sure: t.ai !== '听力', stem: 'She ___ to school every day.', y: 0.08 + j * 0.15, note: ''
           }))
         })
-        return answer(body, res, JSON.stringify({ items }))
+        // 卷面分数：只有第一份卷子的第一张图旁边「写着」92 / 100，别的卷子读不到
+        const first = imgs.some(im => state.seq.get(crypto.createHash('sha1').update(im.image_url.url).digest('hex')) === 0)
+        return answer(body, res, JSON.stringify({ score_written: first ? '92' : null, full_score: first ? 100 : null, items }))
       }
       if (kind === 'kp') {
         const tree = (/【知识点树】[\s\S]*?列：[^\n]*\n([\s\S]*?)\n\s*【题型表】/.exec(user)?.[1] ?? '').split('\n').map(l => l.split('|')[0].trim()).filter(c => /\./.test(c))
@@ -164,6 +168,24 @@ async function main() {
   check('分析', '自动判定出对、错、拿不准', c1.right > 0 && c1.wrong > 0 && c1.pending > 0, JSON.stringify(c1))
   check('分析', '每个请求类型都发生了（读题、标知识点、讲解）', ['strip', 'kp', 'explain'].every(k => mock.requests.some(q => q.kind === k)), [...new Set(mock.requests.map(q => q.kind))].join(','))
   check('分析', '读题请求带了图', mock.requests.filter(q => q.kind === 'strip').every(q => q.images > 0))
+  check('R1 速度', '每次读图请求最多 3 条横条（请求数翻倍、并发跑）', mock.requests.filter(q => q.kind === 'strip').every(q => q.images >= 1 && q.images <= 3) && mock.requests.filter(q => q.kind === 'strip').length >= 2)
+  check('R4 分数', '卷面分数读到了：92 / 满分 100', res1.paper.scoreWritten === '92' && res1.paper.fullScore === 100, JSON.stringify([res1.paper.scoreWritten, res1.paper.fullScore]))
+  const jd = res1.items.find(i => i.studentAnswer === '✗')
+  check('R2 判断题', '听力判断题判错：正确答案推出来是学生答案的反面（✗ → ✓）', jd?.verdict === 'wrong' && jd?.rightAnswer === '✓', JSON.stringify(jd && [jd.verdict, jd.rightAnswer, jd.aiAnswer]))
+  const exReq = mock.requests.find(q => q.kind === 'explain')
+  check('R3 讲解', '发给讲解的数据：✗ 说明是学生写的「错」，正确答案是推出来的 ✓', !!exReq && exReq.raw.includes('学生写的') && exReq.raw.includes('| ✓ |'))
+  check('R3 讲解', '这道题的讲解不是「没写出来」', !/没写出来|还没确认/.test(jd?.explain ?? ''), jd?.explain)
+  {
+    const by = new Map()
+    for (const i of res1.items.filter(i => i.box)) { const k = `${i.photo}/${i.page}/${i.box[0]}`; by.set(k, [...(by.get(k) ?? []), i.box]) }
+    let ok = by.size > 0
+    for (const bs of by.values()) { bs.sort((a, b) => a[1] - b[1]); for (let k = 1; k < bs.length; k++) if (bs[k][1] < bs[k - 1][3] - 1e-6) ok = false }
+    check('R5 框', '同页同栏的题框互不重叠', ok, JSON.stringify([...by.values()][0]?.slice(0, 3)))
+  }
+  const gdir = path.join(ud, 'workbench-data', 'grading', p1.id)
+  check('审核 2', '读完题后转换整图和横条小图都删了，只剩遮挡后的页面图和原图', !fs.existsSync(path.join(gdir, 'strips')) && fs.readdirSync(gdir).every(f => !/^conv-/.test(f)) && fs.readdirSync(gdir).some(f => /^page-0-0\.png$/.test(f)) && fs.readdirSync(gdir).some(f => /^src-0\./.test(f)), fs.readdirSync(gdir).join(','))
+  check('审核 2', '没认出姓名栏时有白话提示（卷头已按惯例遮住）', !res1.notice || res1.notice.includes('卷头没认出姓名栏'), res1.notice ?? '（认出了姓名栏，无提示）')
+  check('审核 8', '每组读完的结果落盘到 reads/', fs.existsSync(path.join(gdir, 'reads')) && fs.readdirSync(path.join(gdir, 'reads')).length >= 2, fs.existsSync(path.join(gdir, 'reads')) ? fs.readdirSync(path.join(gdir, 'reads')).join(',') : '没有')
 
   // ── 4 结果页
   await go(`#/students/${stu.id}`)
@@ -173,6 +195,7 @@ async function main() {
   await page.waitForSelector('[data-testid=grading-count-right]')
   const num = async id => Number(((await page.locator(`[data-testid=${id}]`).innerText()).match(/\d+/) || [0])[0])
   check('结果页', '顶部对 / 错 / 拿不准计数和接口一致', (await num('grading-count-right')) === c1.right && (await num('grading-count-wrong')) === c1.wrong + c1.half && (await num('grading-count-unsure')) === Math.max(c1.pending, c1.unknown), `${await num('grading-count-right')}/${await num('grading-count-wrong')}/${await num('grading-count-unsure')}`)
+  check('R4 分数', '结果页顶部显示读到的卷面分数 92 分、满分 100', (await page.locator('[data-testid=grading-score]').innerText()).includes('92') && (await page.locator('[data-testid=grading-score]').innerText()).includes('100'))
   check('结果页', '有拿不准的题：横条和「照读到的批改」入口都在', await page.locator('[data-testid=grading-review-banner]').isVisible() && await page.locator('[data-testid=grading-banner-bulk]').isVisible())
   check('结果页', '照片上画了框，三种状态都有（带 data-kind）', await page.locator('[data-testid=grading-box][data-kind=right]').count() > 0 && await page.locator('[data-testid=grading-box][data-kind=wrong]').count() > 0 && await page.locator('[data-testid=grading-box][data-kind=unsure]').count() > 0)
   check('结果页', '右边五个页签', (await page.locator('[data-testid=grading-right-pane] .ant-tabs-tab').count()) === 5)
@@ -274,6 +297,40 @@ async function main() {
   check('批量', '一次提交，两份卷子都进了队列，属于两个新学员', !!all && all.length === 3 && stus.length === 3 && stus.filter(s => NAMES.slice(1).includes(s.name)).length === 2, `${all?.length} 份，${stus.length} 位学员`)
   const done = await waitPaper(ps => (ps.length === 3 && ps.every(p => TERMINAL.includes(p.status)) ? ps : null), 180000)
   check('批量', '两份新卷子都分析出了结果（没卡住、没失败）', !!done && done.every(p => p.status !== 'failed'), done ? done.map(p => p.status).join(',') : '超时')
+
+  // ── 10b 卷面分数读不到：不醒目显示「分数没读到」，给淡淡一句，可手填
+  const noScore = done.find(p => p.id !== p1.id)
+  check('R4 分数', '另两份卷子没读到分数：库里是空的', done.filter(p => p.id !== p1.id).every(p => !p.scoreWritten))
+  await go(`#/students/${noScore.studentId}/papers/${noScore.id}`)
+  await page.waitForSelector('[data-testid=grading-result-page]')
+  await page.waitForSelector('[data-testid=grading-score-missing]')
+  check('R4 分数', '读不到分数时不显示大号分数块，只有一行淡字提示手填', !(await page.locator('[data-testid=grading-score]').isVisible().catch(() => false)) && (await page.locator('[data-testid=grading-score-missing]').innerText()).includes('手动填'))
+  await page.click('[data-testid=grading-edit]')
+  await page.fill('[data-testid=grading-edit-score]', '88')
+  await page.click('.ant-modal-footer .ant-btn-primary')
+  await page.waitForSelector('[data-testid=grading-score]')
+  check('R4 分数', '改名弹窗里手填卷面分数 88，保存后顶部显示', (await page.locator('[data-testid=grading-score]').innerText()).includes('88'))
+  check('小问题', '日期校验真实性：2026-13-45 被拒绝', await api('paperUpdate', noScore.id, { examDate: '2026-13-45' }).then(() => false, () => true))
+
+  // ── 10c 老师改对错：新变成错的题补讲解、补练习；返回 textsUpdated；重新分析两个选项
+  const r3 = await api('result', noScore.id)
+  const target = r3.items.find(i => i.verdict === 'right')
+  const reqsBefore = mock.requests.length
+  const rv = await api('review', [{ itemId: target.id, verdict: 'wrong' }])
+  check('审核 3', '看一眼改成错：返回 textsUpdated = true，这道题补了讲解', rv.textsUpdated === true && !!rv.items.find(i => i.id === target.id)?.explain, rv.items.find(i => i.id === target.id)?.explain)
+  check('审核 3', '补讲解只发这一道新错题（讲解请求里没有别的错题）', mock.requests.slice(reqsBefore).filter(q => q.kind === 'explain').length === 1)
+  const pBefore = (await api('papers', noScore.studentId)).find(p => p.id === noScore.id)
+  // 重新写讲解和话术：保留点过的对错
+  await api('retry', noScore.id)
+  const again = await waitPaper(ps => ps.find(p => p.id === noScore.id && TERMINAL.includes(p.status)), 120000)
+  const r4 = await api('result', noScore.id)
+  check('审核 4', '「重新写讲解和话术」保留你点过的对错，不重新读照片', again?.status !== 'failed' && r4.items.find(i => i.id === target.id)?.verdict === 'wrong' && r4.items.find(i => i.id === target.id)?.source === 'human', again?.status)
+  const stripBefore = mock.requests.filter(q => q.kind === 'strip').length
+  await api('retry', noScore.id, { reread: true })
+  const again2 = await waitPaper(ps => ps.find(p => p.id === noScore.id && TERMINAL.includes(p.status) && p.status !== 'queued'), 150000)
+  const r5 = await api('result', noScore.id)
+  check('审核 4', '「重新读照片」清掉点过的对错、再读一遍图', again2?.status !== 'failed' && mock.requests.filter(q => q.kind === 'strip').length > stripBefore && r5.items.every(i => i.id !== target.id) && !r5.items.some(i => i.source === 'human'), `${again2?.status}`)
+  void pBefore
 
   // ── 11 隐私：模拟 AI 收到的所有请求里没有真名
   const leaked = mock.requests.filter(q => NAMES.some(n => q.raw.includes(n)))

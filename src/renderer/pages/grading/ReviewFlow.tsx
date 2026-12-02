@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { App, Modal, Skeleton } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronLeft, SkipForward, X } from 'lucide-react'
@@ -21,6 +21,8 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
   const [picked, setPicked] = useState<Record<number, Verdict | 'skip'>>({})
   const [saving, setSaving] = useState(false)
   const [list, setList] = useState<GradeItem[]>([])
+  // 二级确认框开着时，键盘快捷键不能生效（回车是在确认框里点确定，不是定对错）
+  const confirmOpen = useRef(false)
 
   useEffect(() => { if (open) { setList(items); setIdx(0); setPicked({}); setSaving(false) } }, [open])  // eslint-disable-line react-hooks/exhaustive-deps
   const cur = list[idx]
@@ -32,7 +34,8 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
     setSaving(true)
     try {
       const r = await grading.review(reqs)
-      message.success(`已记下 ${reqs.length} 道题，统计和话术已更新`)
+      if (r.textsUpdated === false) message.warning(`已记下 ${reqs.length} 道题的对错，但讲解和话术没来得及更新，可以点「重新分析」再写一遍`)
+      else message.success(`已记下 ${reqs.length} 道题，统计和话术已更新`)
       onSaved(r)
       onClose()
     } catch (e) { message.error(plainErr(e)); setSaving(false) }
@@ -51,6 +54,7 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
+      if (confirmOpen.current || document.querySelector('.ant-modal-confirm')) return
       if (e.key === 'ArrowLeft') { e.preventDefault(); choose('right') }
       else if (e.key === 'ArrowRight') { e.preventDefault(); choose('wrong') }
       else if (e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); choose('skip') }
@@ -64,11 +68,14 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
   const open_ = (id: number) => !picked[id] || picked[id] === 'skip'   // 没点过，或点了跳过，都算还没定
   const bulk = useMemo(() => list.filter(it => open_(it.id) && suggestOf(it)), [list, picked])  // eslint-disable-line react-hooks/exhaustive-deps
   const bulkLeft = list.filter(it => open_(it.id)).length - bulk.length
-  const bulkAll = () => modal.confirm({
+  const bulkAll = () => { confirmOpen.current = true; modal.confirm({
     title: `剩下的都照读到的批改？`,
     content: `会把 ${bulk.length} 道题照老师读到的批改定下来（打对勾的算对，打叉的算错）。${bulkLeft > 0 ? `还有 ${bulkLeft} 道红笔看不清的，要你自己看。` : '没有需要你再看的了。'}`,
     okText: '照读到的批改', cancelText: '先不用', okButtonProps: { 'data-testid': 'grading-review-bulk-ok' } as never,
+    onCancel: () => { confirmOpen.current = false },
+    afterClose: () => { confirmOpen.current = false },
     onOk: () => {
+      confirmOpen.current = false
       const next = { ...picked }
       for (const it of bulk) next[it.id] = suggestOf(it) as Verdict
       setPicked(next)
@@ -76,11 +83,11 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
       if (rest < 0) void save(next)
       else setIdx(rest)
     }
-  })
+  }) }
   const doneN = useMemo(() => Object.values(picked).filter(v => v !== 'skip').length, [picked])
   const answerShown = (a: string) => (NO_ANSWER.has(a.trim()) ? null : a)
   const sg = cur ? suggestOf(cur) : null
-  const refAnswer = cur ? answerShown(cur.aiAnswer) : null
+  const refAnswer = cur ? answerShown(cur.rightAnswer ?? cur.aiAnswer) : null
   const stuAnswer = cur ? answerShown(cur.studentAnswer) : null
 
   return (
@@ -103,7 +110,7 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
           </div>
           <dl className="ewb-gr-review__facts">
             <div><dt>孩子写的</dt><dd>{stuAnswer ?? '看不清'}</dd></div>
-            <div><dt>参考答案</dt><dd>{refAnswer ?? (cur.isListening ? '听力题，没有参考答案' : '没有算出参考答案')}</dd></div>
+            <div><dt>正确 / 参考答案</dt><dd>{refAnswer ?? (cur.isListening ? '听力题，没有参考答案' : '没有算出参考答案')}</dd></div>
             <div><dt>老师批改</dt><dd>{MARK_PLAIN[cur.teacherMark]}</dd></div>
           </dl>
           <div className="ewb-gr-review__btns">

@@ -90,8 +90,13 @@ export function pct(n: number): string {
 }
 
 export function plainErr(e: unknown): string {
-  const m = e instanceof Error ? e.message : String(e)
-  return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') || '出了点问题，请再试一次'
+  const m0 = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  return friendlyPathErr(m0) || '出了点问题，请再试一次'
+}
+
+/** 路径授权 30 分钟过期：照片拖进来放久了再提交会报「没有经过授权」，换成白话 */
+export function friendlyPathErr(m: string): string {
+  return /没有经过授权/.test(m) ? '照片放得太久了，请重新拖进来（或重新选一次照片）' : m
 }
 
 export const PHOTO_EXT = /\.(jpe?g|png|heic|heif|webp)$/i

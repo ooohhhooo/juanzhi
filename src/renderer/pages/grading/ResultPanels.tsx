@@ -49,7 +49,7 @@ export function WrongList({ r, focusId }: { r: GradeResult; focusId: number | nu
             <CropImg id={it.id} label={itemLabel(it)} />
             <dl className="ewb-gr-review__facts">
               <div><dt>孩子写的</dt><dd>{isNoAnswer(it.studentAnswer) ? '看不清' : it.studentAnswer}</dd></div>
-              <div><dt>正确答案</dt><dd>{isNoAnswer(it.aiAnswer) ? '见讲解' : it.aiAnswer}</dd></div>
+              <div><dt>正确答案</dt><dd>{it.rightAnswer || (isNoAnswer(it.aiAnswer) ? '见讲解' : it.aiAnswer)}</dd></div>
             </dl>
             {it.explain && <p className="ewb-gr-explain" data-testid="grading-explain">{it.explain}</p>}
             {kp && (

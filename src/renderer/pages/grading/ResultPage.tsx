@@ -27,6 +27,8 @@ export default function ResultPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [eTitle, setETitle] = useState('')
   const [eDate, setEDate] = useState('')
+  const [eScore, setEScore] = useState('')
+  const [retryOpen, setRetryOpen] = useState(false)
   const [busyOp, setBusyOp] = useState('')
 
   const { data: r, isLoading, error } = useQuery({
@@ -45,26 +47,48 @@ export default function ResultPage() {
   const c = paper.counts
   const back = () => nav(`/students/${sid || student.id}`)
 
-  const doExport = async (fmt: 'docx' | 'png') => {
+  const doExport = (fmt: 'docx' | 'png') => {
+    // 还有拿不准的题：先提示一句（家长版里这些题不算错也不算对），可以继续导出
+    if (pending.length > 0) {
+      modal.confirm({
+        title: '还有题没确认', content: `还有 ${pending.length} 道题拿不准，导出的家长版里它们不会算对也不会算错。可以先看一眼再导出，也可以现在就导出。`,
+        okText: '现在就导出', cancelText: '先去看一眼', okButtonProps: { 'data-testid': 'grading-export-anyway' } as never,
+        onOk: () => runExport(fmt), onCancel: () => setReviewOpen(true)
+      })
+      return
+    }
+    void runExport(fmt)
+  }
+  const runExport = async (fmt: 'docx' | 'png') => {
     setBusyOp(fmt)
     try {
       const x = await grading.exportParent(pid, fmt)
       if (x.saved) message.success(x.path ? `已保存：${x.path}` : '已导出')
     } catch (e) { message.error(plainErr(e)) } finally { setBusyOp('') }
   }
-  const doRetry = () => modal.confirm({
-    title: '重新分析这份卷子？', content: '会把照片重新读一遍，之前你点过的「对 / 错」会清掉，并且会再用一点 AI 额度。',
-    okText: '重新分析', cancelText: '先不用', okButtonProps: { 'data-testid': 'grading-retry-ok' } as never,
-    onOk: async () => { try { await grading.retry(pid); void qc.invalidateQueries({ queryKey: ['grading'] }) } catch (e) { message.error(plainErr(e)) } }
-  })
+  const doRetry = () => setRetryOpen(true)
+  /** 只重写讲解和话术：保留点过的对错，不重新读照片、不花读图的钱 */
+  const retryTexts = async () => {
+    setRetryOpen(false)
+    try { await grading.retry(pid); void qc.invalidateQueries({ queryKey: ['grading'] }) } catch (e) { message.error(plainErr(e)) }
+  }
+  /** 重新读照片：清掉读出的题和点过的对错，整份重来 */
+  const retryReread = () => {
+    setRetryOpen(false)
+    modal.confirm({
+      title: '重新读照片？', content: '会把这份卷子清空后整份重新读一遍：你点过的「对 / 错」会全部清掉，并且会再花一次读图的钱（要几分钟）。',
+      okText: '清掉重新读', okType: 'danger', cancelText: '先不用', okButtonProps: { 'data-testid': 'grading-reread-ok' } as never,
+      onOk: async () => { try { await grading.retry(pid, { reread: true }); void qc.invalidateQueries({ queryKey: ['grading'] }) } catch (e) { message.error(plainErr(e)) } }
+    })
+  }
   const doDelete = () => modal.confirm({
     title: '删除这份卷子？', content: '这份卷子的分析结果和照片会一起删掉，删了找不回来。', okText: '删除', okType: 'danger', cancelText: '先不删',
     okButtonProps: { 'data-testid': 'grading-delete-ok' } as never,
     onOk: async () => { try { await grading.paperRemove(pid); void qc.invalidateQueries({ queryKey: ['grading'] }); message.success('已删除'); back() } catch (e) { message.error(plainErr(e)) } }
   })
-  const openEdit = () => { setETitle(paper.title); setEDate(paper.examDate); setEditOpen(true) }
+  const openEdit = () => { setETitle(paper.title); setEDate(paper.examDate); setEScore(paper.scoreWritten ?? ''); setEditOpen(true) }
   const saveEdit = async () => {
-    try { await grading.paperUpdate(pid, { title: eTitle.trim(), examDate: eDate }); setEditOpen(false); void qc.invalidateQueries({ queryKey: ['grading'] }) } catch (e) { message.error(plainErr(e)) }
+    try { await grading.paperUpdate(pid, { title: eTitle.trim(), examDate: eDate, scoreWritten: eScore.trim() || null }); setEditOpen(false); void qc.invalidateQueries({ queryKey: ['grading'] }) } catch (e) { message.error(plainErr(e)) }
   }
 
   const bulkable = pending.filter(i => suggestOf(i))
@@ -73,7 +97,12 @@ export default function ResultPage() {
     content: `会把 ${bulkable.length} 道题照老师读到的批改定下来（打对勾的算对，打叉的算错）。${pending.length - bulkable.length > 0 ? `还有 ${pending.length - bulkable.length} 道红笔看不清的，要你自己看。` : '没有需要你再看的了。'}`,
     okText: '照读到的批改', cancelText: '先不用', okButtonProps: { 'data-testid': 'grading-banner-bulk-ok' } as never,
     onOk: async () => {
-      try { setResult(await grading.review(bulkable.map(i => ({ itemId: i.id, verdict: suggestOf(i)! })))); message.success(`已照读到的批改定下 ${bulkable.length} 道题`) } catch (e) { message.error(plainErr(e)) }
+      try {
+        const x = await grading.review(bulkable.map(i => ({ itemId: i.id, verdict: suggestOf(i)! })))
+        setResult(x)
+        if (x.textsUpdated === false) message.warning(`已照读到的批改定下 ${bulkable.length} 道题，但讲解和话术没来得及更新，可以点「重新分析」再写一遍`)
+        else message.success(`已照读到的批改定下 ${bulkable.length} 道题`)
+      } catch (e) { message.error(plainErr(e)) }
     }
   })
   const pick = (id: number) => {
@@ -99,9 +128,9 @@ export default function ResultPage() {
           <h1 className="ewb-lib-title" data-testid="grading-paper-title">{paper.title || '未命名的卷子'}</h1>
           <p className="ewb-lib-sub">{shortDate(paper.examDate)}　{studentName(student)}</p>
         </div>
-        {!busy && !failed && (
+        {!busy && !failed && scoreText(paper.scoreWritten) && (
           <div className="ewb-gr-head__score" data-testid="grading-score">
-            <b>{scoreText(paper.scoreWritten) || '分数没读到'}</b>
+            <b>{scoreText(paper.scoreWritten)}</b>
             {paper.fullScore ? <span className="ewb-gr-dim">满分 {paper.fullScore}</span> : null}
           </div>
         )}
@@ -138,6 +167,8 @@ export default function ResultPage() {
               <li className="ewb-gr-chip ewb-gr-chip--unsure" data-testid="grading-count-unsure"><Icon as={HelpCircle} size={13} />拿不准 {Math.max(c.pending, c.unknown)} 题</li>
             </ul>
             {r.summary && <p className="ewb-gr-sum__text" data-testid="grading-summary-text">{r.summary}</p>}
+            {!scoreText(paper.scoreWritten) && <p className="ewb-gr-dim" data-testid="grading-score-missing">卷面分数没读到，可以点「改名称和日期」手动填。</p>}
+            {r.notice && <p className="ewb-gr-dim" data-testid="grading-notice">{r.notice}。</p>}
             {paper.photoSmall && <p className="ewb-gr-dim" data-testid="grading-small-note">这张照片比较小，有 {pending.filter(i => i.reviewReason === 'photo_small').length} 道题老师的批改看得不太清，请对着照片确认一下（大多数点「照读到的批改」就行）。</p>}
           </section>
 
@@ -162,10 +193,19 @@ export default function ResultPage() {
       )}
 
       <ReviewFlow open={reviewOpen} items={pending} onClose={() => setReviewOpen(false)} onSaved={setResult} />
-      <Modal open={editOpen} title="改考试名称和日期" onCancel={() => setEditOpen(false)} onOk={saveEdit} okText="保存" cancelText="取消" destroyOnHidden data-testid="grading-edit-modal">
+      <Modal open={retryOpen} title="重新分析这份卷子" footer={null} onCancel={() => setRetryOpen(false)} destroyOnHidden data-testid="grading-retry-modal">
+        <div className="ewb-gr-fields ewb-gr-fields--col">
+          <Btn tone="primary" onClick={() => void retryTexts()} data-testid="grading-retry-ok">重新写讲解和话术</Btn>
+          <p className="ewb-gr-dim">保留你点过的对错，不重新读照片，不花读图的钱。</p>
+          <Btn tone="danger" onClick={retryReread} data-testid="grading-retry-reread">重新读照片</Btn>
+          <p className="ewb-gr-dim">把读出的题全部清掉，包括你点过的对错，再花一次读图的钱，整份重来。</p>
+        </div>
+      </Modal>
+      <Modal open={editOpen} title="改考试名称、日期和卷面分数" onCancel={() => setEditOpen(false)} onOk={saveEdit} okText="保存" cancelText="取消" destroyOnHidden data-testid="grading-edit-modal">
         <div className="ewb-gr-fields ewb-gr-fields--col">
           <Input value={eTitle} onChange={e => setETitle(e.target.value)} placeholder="考试名称，如 期中测试" maxLength={40} data-testid="grading-edit-title" />
           <Input type="date" value={eDate} onChange={e => setEDate(e.target.value)} aria-label="考试日期" data-testid="grading-edit-date" />
+          <Input value={eScore} onChange={e => setEScore(e.target.value)} placeholder="卷面分数（老师写的总分，如 92 或 A+，没有就留空）" maxLength={20} aria-label="卷面分数" data-testid="grading-edit-score" />
         </div>
       </Modal>
     </Page>
