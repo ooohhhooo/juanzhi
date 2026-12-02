@@ -51,6 +51,8 @@ export interface VerdictInput {
   photoSmall: boolean
   /** 横条合并时发现两次读的不一致（merge.ts 给的） */
   mergeConflict?: boolean
+  /** 被两条不同的横条读到、两次读法一致（merge.ts 给的）。小图上只凭红笔定的题，要两次一致才自动定 */
+  doubleRead?: boolean
 }
 
 export interface VerdictResult {
@@ -72,13 +74,20 @@ export function decideVerdict(i: VerdictInput): VerdictResult {
   if (aiCannot) {
     if (i.teacherMark === 'right' || i.teacherMark === 'wrong') {
       const r: VerdictResult = { verdict: i.teacherMark, source: 'mark', reviewReason: null }
-      return RULES.photoSmallMarkToPending && i.photoSmall ? pending('photo_small') : r
+      // 小图上单次读红笔不稳（实测同一张图前后两轮有 1/6～1/2 的题读法不同），两次一致才算数
+      return RULES.photoSmallMarkToPending && i.photoSmall && !i.doubleRead ? pending('photo_small') : r
     }
     return pending('mark_unclear')
   }
 
-  // 笔试题：学生答案读不出
-  if (isUnreadable(i.studentAnswer)) return pending('answer_unclear')
+  // 笔试题：学生答案读不出。红笔清楚时对错已经定了（和听力题一样只凭红笔，小图要两次一致）；红笔也不清楚才请人看
+  if (isUnreadable(i.studentAnswer)) {
+    if (i.teacherMark === 'right' || i.teacherMark === 'wrong') {
+      if (RULES.photoSmallMarkToPending && i.photoSmall && !i.doubleRead) return pending('answer_unclear')
+      return { verdict: i.teacherMark, source: 'mark', reviewReason: null }
+    }
+    return pending('answer_unclear')
+  }
 
   const same = sameAnswer(i.studentAnswer, ai)
   if (same && (i.teacherMark === 'right' || i.teacherMark === 'none')) return { verdict: 'right', source: 'both', reviewReason: null }

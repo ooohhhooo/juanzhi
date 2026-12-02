@@ -28,7 +28,12 @@ for (const c of [{ teacherMark: 'wrong' }, { teacherMark: 'unclear' }, { teacher
   assert.deepEqual(d(c), { verdict: 'unknown', source: 'pending', reviewReason: 'conflict' }, JSON.stringify(c))
 }
 // 学生答案读不出
-assert.deepEqual(d({ studentAnswer: '?', teacherMark: 'wrong' }), { verdict: 'unknown', source: 'pending', reviewReason: 'answer_unclear' })
+// 学生答案看不清：红笔清楚就照红笔定（只凭红笔）；红笔不清楚才请人看；小图要两次一致
+assert.deepEqual(d({ studentAnswer: '?', teacherMark: 'wrong' }), { verdict: 'wrong', source: 'mark', reviewReason: null })
+assert.deepEqual(d({ studentAnswer: '?', teacherMark: 'right' }), { verdict: 'right', source: 'mark', reviewReason: null })
+assert.equal(d({ studentAnswer: '?', teacherMark: 'none' }).reviewReason, 'answer_unclear')
+assert.equal(d({ studentAnswer: '?', teacherMark: 'right', photoSmall: true }).reviewReason, 'answer_unclear')
+assert.equal(d({ studentAnswer: '?', teacherMark: 'right', photoSmall: true, doubleRead: true }).source, 'mark')
 // 学生没写：和 AI 答案不一致，老师判错 → 错
 assert.equal(d({ studentAnswer: '', teacherMark: 'wrong' }).verdict, 'wrong')
 
@@ -43,6 +48,11 @@ assert.equal(d({ isListening: true, aiAnswer: 'C', teacherMark: 'right' }).sourc
 // ───── 照片太小：只靠红笔的转请人看，both 保留 ─────
 assert.deepEqual(d({ aiAnswer: '听力', teacherMark: 'right', photoSmall: true }), { verdict: 'unknown', source: 'pending', reviewReason: 'photo_small' })
 assert.equal(d({ teacherMark: 'right', photoSmall: true }).source, 'both')
+// 小图但被两条横条读到且两次一致：只凭红笔也能自动定；两次不一致按冲突请人看
+assert.deepEqual(d({ aiAnswer: '听力', teacherMark: 'right', photoSmall: true, doubleRead: true }), { verdict: 'right', source: 'mark', reviewReason: null })
+assert.deepEqual(d({ aiAnswer: '听力', teacherMark: 'wrong', photoSmall: true, doubleRead: true }), { verdict: 'wrong', source: 'mark', reviewReason: null })
+assert.equal(d({ aiAnswer: '听力', teacherMark: 'right', photoSmall: true, doubleRead: true, mergeConflict: true }).reviewReason, 'conflict')
+assert.equal(d({ aiAnswer: '听力', teacherMark: 'unclear', photoSmall: true, doubleRead: true }).reviewReason, 'mark_unclear')
 assert.equal(d({ aiAnswer: '听力', teacherMark: 'none', photoSmall: true }).reviewReason, 'mark_unclear', '本来就要看的保留原因')
 
 // ───── 合并时两次读不一致 ─────

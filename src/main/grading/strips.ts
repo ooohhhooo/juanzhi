@@ -21,7 +21,11 @@ export interface StripPlan {
 }
 
 /** 页内的文字行（相对这一页的 0–1 坐标）→ 每条的位置和标签 */
-export function planStrips(lines: TextLine[], pageW: number, pageH: number): StripPlan[] {
+/**
+ * 切条计划。offset：第一条从多高开始（0–1）。小图会再切一套错开半格的（offset = STRIP_STEP / 2），
+ * 让每道题都被两条不同的横条读到，两次红笔读得一致才自动定（小图上单次读红笔不稳，见 verdict.ts）
+ */
+export function planStrips(lines: TextLine[], pageW: number, pageH: number, offset = 0): StripPlan[] {
   // 分栏：页面不宽也照样找栏缝（把宽度当成 2 倍高，绕过「横幅才拆」的判断）
   const gut = findSpreadSplit(lines, pageH * 2, pageH)
   const cols: Array<[number, number]> = gut == null ? [[0, 1]] : [[0, gut + 0.01], [gut - 0.01, 1]]
@@ -29,7 +33,7 @@ export function planStrips(lines: TextLine[], pageW: number, pageH: number): Str
   const out: StripPlan[] = []
   void pageW
   cols.forEach(([cx0, cx1], col) => {
-    for (let y = 0; y < 0.95; y += STRIP_STEP) {
+    for (let y = offset; y < 0.95; y += STRIP_STEP) {
       const y0 = y, y1 = Math.min(1, y + STRIP_H)
       const sec = secs.filter(s => s.x + s.w / 2 >= cx0 && s.x + s.w / 2 <= cx1 && s.y < y1 - 0.03).sort((a, b) => b.y - a.y)[0]
       const text = sec ? lines.filter(l => l.y >= sec.y - 0.002 && l.y < sec.y + 0.045 && Math.abs(l.x - sec.x) < 0.1).map(l => l.text).join('') : ''

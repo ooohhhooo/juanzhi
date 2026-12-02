@@ -92,6 +92,10 @@ const mk = (o = {}) => ({ photo: 0, page: 0, col: 0, colX: [0, 1], stripY: [0, 0
   for (let i = 0; i < 12; i++) { two.push(line(`${i + 1}. Left question text`, 0.05, 0.05 + i * 0.07, 0.38)); two.push(line(`${i + 13}. Right question text`, 0.55, 0.05 + i * 0.07, 0.38)) }
   const q = S.planStrips(two, 1000, 1400)
   assert.equal(q.length, 12); assert.equal(q[0].col, 0); assert.equal(q[6].col, 1); assert.ok(q[0].colX[1] > 0.45 && q[0].colX[1] < 0.55)
+  // 小图第二套：错开半格（0.08 起），最后一条到底，和第一套的条位置都不同
+  const h = S.planStrips(one, 1000, 1400, S.STRIP_STEP / 2)
+  assert.ok(Math.abs(h[0].stripY[0] - 0.08) < 1e-9); assert.equal(h[h.length - 1].stripY[1], 1)
+  assert.ok(h.every(x => p.every(y => Math.abs(x.stripY[0] - y.stripY[0]) > 0.01)), '两套横条起点不重合')
 }
 // 遮挡区里的文字行不发给 AI
 {

@@ -22,7 +22,7 @@ import {
   bindingStripRects, cropBgra, decideRotation, enhanceMarks, findSpreadSplit, linesInRect, outerMarginRects, paintRects, photoQuality, privacyRects, rotateBgra, rotateBox
 } from './photo-prep'
 import type { Bgra, Box, TextLine, Turns } from './photo-prep'
-import { dropMasked, nameHintFrom, parseStripMeta, parseStripReply, planStrips, layoutBoxes, isListeningItem, readConcurrency, topFallbackMask, FALLBACK_NOTICE, STRIPS_PER_CALL } from './strips'
+import { dropMasked, nameHintFrom, parseStripMeta, parseStripReply, planStrips, layoutBoxes, isListeningItem, readConcurrency, topFallbackMask, FALLBACK_NOTICE, STRIPS_PER_CALL, STRIP_STEP } from './strips'
 import type { StripPlan } from './strips'
 import { mergeItems } from './merge'
 import type { RawItem } from './merge'
@@ -165,7 +165,9 @@ async function preparePhotos(dir: string, files: string[], ctx: PipelineCtx, say
       const file2 = path.join(dir, `page-${pi}-${k}.png`)
       await writePng(enh, file2)
       const q = photoQuality(pg.w, pg.h)
-      const plans = planStrips(linesInRect(safeLines, r), pg.w, pg.h)
+      const pageLines = linesInRect(safeLines, r)
+      // 小图：再切一套错开半格的横条，每道题读两次（两次红笔一致才自动定）
+      const plans = q.level === 'small' ? [...planStrips(pageLines, pg.w, pg.h), ...planStrips(pageLines, pg.w, pg.h, STRIP_STEP / 2)] : planStrips(pageLines, pg.w, pg.h)
       const strips: PreparedPage['strips'] = []
       for (const p of plans) {
         const c = cropBgra(enh, { x: p.colX[0], y: p.stripY[0], w: p.colX[1] - p.colX[0], h: p.stripY[1] - p.stripY[0] })
@@ -293,7 +295,7 @@ export function buildItems(raw: RawItem[], smallPages: Set<string>): NewItem[] {
     const isListening = isListeningItem(m)
     const v = decideVerdict({
       teacherMark: m.teacher, studentAnswer: m.student, aiAnswer: m.aiAnswer, aiSure: m.aiSure, isListening,
-      photoSmall: smallPages.has(`${m.photo}/${m.page}`), mergeConflict: m.conflict
+      photoSmall: smallPages.has(`${m.photo}/${m.page}`), mergeConflict: m.conflict, doubleRead: m.doubleRead
     })
     return {
       photo: m.photo, page: m.page, seq: 0, sec: m.sec, no: m.no, stem: m.stem, isListening, teacherMark: m.teacher, teacherEvidence: m.teacherEvidence,
