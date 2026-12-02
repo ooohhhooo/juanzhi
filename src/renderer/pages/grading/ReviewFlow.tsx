@@ -1,0 +1,105 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { App, Modal, Skeleton } from 'antd'
+import { useQuery } from '@tanstack/react-query'
+import { Check, ChevronLeft, SkipForward, X } from 'lucide-react'
+import type { GradeItem, GradeReviewReq, GradeResult, Verdict } from '../../../shared/grading'
+import { Btn, Icon } from '../../design'
+import { grading } from './gradingApi'
+import { itemLabel, plainErr, REASON_PLAIN } from './gradingText'
+
+const NO_ANSWER = new Set(['', '?', '？', '听力'])
+const MARK_PLAIN: Record<GradeItem['teacherMark'], string> = { right: '打了对勾', wrong: '打了叉', none: '没有看到批改记号', unclear: '批改记号看不清' }
+
+/**
+ * 逐题确认：一次一道，显示这道题的小截图 + 为什么拿不准 + 孩子的答案和参考答案；点「对 / 错 / 跳过」。
+ * 做法：点的结果先记在本地，全部点完（或点「先到这里」）时一次性调 review。
+ * 这样老师中途想改上一题可以退回去改，而且 review 每次都会重算统计、话术和总结，调一次比每题调一次省钱省时间。
+ */
+export default function ReviewFlow({ open, items, onClose, onSaved }: { open: boolean; items: GradeItem[]; onClose: () => void; onSaved: (r: GradeResult) => void }) {
+  const { message } = App.useApp()
+  const [idx, setIdx] = useState(0)
+  const [picked, setPicked] = useState<Record<number, Verdict | 'skip'>>({})
+  const [saving, setSaving] = useState(false)
+  const [list, setList] = useState<GradeItem[]>([])
+
+  useEffect(() => { if (open) { setList(items); setIdx(0); setPicked({}); setSaving(false) } }, [open])  // eslint-disable-line react-hooks/exhaustive-deps
+  const cur = list[idx]
+  const { data: crop, isLoading } = useQuery({ queryKey: ['grading', 'crop', cur?.id], queryFn: () => grading.crop(cur!.id), enabled: !!cur, staleTime: 5 * 60_000 })
+
+  const save = useCallback(async (p: Record<number, Verdict | 'skip'>) => {
+    const reqs: GradeReviewReq[] = Object.entries(p).filter(([, v]) => v !== 'skip').map(([id, v]) => ({ itemId: Number(id), verdict: v as Verdict }))
+    if (!reqs.length) { onClose(); return }
+    setSaving(true)
+    try {
+      const r = await grading.review(reqs)
+      message.success(`已记下 ${reqs.length} 道题，统计和话术已更新`)
+      onSaved(r)
+      onClose()
+    } catch (e) { message.error(plainErr(e)); setSaving(false) }
+  }, [message, onClose, onSaved])
+
+  const choose = useCallback((v: Verdict | 'skip') => {
+    if (!cur || saving) return
+    const next = { ...picked, [cur.id]: v }
+    setPicked(next)
+    if (idx + 1 >= list.length) void save(next)
+    else setIdx(idx + 1)
+  }, [cur, idx, list.length, picked, save, saving])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
+      if (e.key === 'ArrowLeft') { e.preventDefault(); choose('right') }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); choose('wrong') }
+      else if (e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); choose('skip') }
+      else if (e.key === 'ArrowUp' && idx > 0) { e.preventDefault(); setIdx(idx - 1) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, choose, idx])
+
+  const doneN = useMemo(() => Object.values(picked).filter(v => v !== 'skip').length, [picked])
+  const answerShown = (a: string) => (NO_ANSWER.has(a.trim()) ? null : a)
+  const refAnswer = cur ? answerShown(cur.aiAnswer) : null
+  const stuAnswer = cur ? answerShown(cur.studentAnswer) : null
+
+  return (
+    <Modal open={open} onCancel={saving ? undefined : () => void save(picked)} destroyOnHidden width={720} footer={null} data-testid="grading-review-modal"
+      title={<span>看一眼，帮我定对错 <span className="ewb-gr-dim" data-testid="grading-review-progress">第 {Math.min(idx + 1, list.length)} / {list.length} 道</span></span>}>
+      {cur && (
+        <div className="ewb-gr-review">
+          <div className="ewb-gr-review__reason" data-testid="grading-review-reason">
+            拿不准的原因：<b>{cur.reviewReason ? REASON_PLAIN[cur.reviewReason] : '需要你确认'}</b>
+            <span className="ewb-gr-dim">　{itemLabel(cur)}</span>
+          </div>
+          <div className="ewb-gr-review__crop">
+            {isLoading ? <Skeleton.Image active style={{ width: 360, height: 90 }} /> : crop ? <img src={crop} alt={`${itemLabel(cur)} 的小截图`} data-testid="grading-review-crop" /> : <span className="ewb-gr-dim">这道题的截图没取到，请看答案判断</span>}
+          </div>
+          <dl className="ewb-gr-review__facts">
+            <div><dt>孩子写的</dt><dd>{stuAnswer ?? '看不清'}</dd></div>
+            <div><dt>参考答案</dt><dd>{refAnswer ?? (cur.isListening ? '听力题，没有参考答案' : '没有算出参考答案')}</dd></div>
+            <div><dt>老师批改</dt><dd>{MARK_PLAIN[cur.teacherMark]}</dd></div>
+          </dl>
+          <div className="ewb-gr-review__btns">
+            <button type="button" className="ewb-gr-bigbtn ewb-gr-bigbtn--right" onClick={() => choose('right')} disabled={saving} data-testid="grading-review-right">
+              <Icon as={Check} size={26} /><b>对</b><span>按 ← 键</span>
+            </button>
+            <button type="button" className="ewb-gr-bigbtn ewb-gr-bigbtn--wrong" onClick={() => choose('wrong')} disabled={saving} data-testid="grading-review-wrong">
+              <Icon as={X} size={26} /><b>错</b><span>按 → 键</span>
+            </button>
+            <button type="button" className="ewb-gr-bigbtn ewb-gr-bigbtn--skip" onClick={() => choose('skip')} disabled={saving} data-testid="grading-review-skip">
+              <Icon as={SkipForward} size={26} /><b>跳过</b><span>按空格键</span>
+            </button>
+          </div>
+          <div className="ewb-gr-review__foot">
+            <Btn tone="quiet" icon={ChevronLeft} disabled={idx === 0 || saving} onClick={() => setIdx(idx - 1)} data-testid="grading-review-prev">上一道</Btn>
+            <span className="ewb-gr-dim">跳过的题，统计里按「拿不准」算，之后还能再来看</span>
+            <Btn tone="secondary" onClick={() => void save(picked)} loading={saving} data-testid="grading-review-finish">{doneN ? `先到这里（已定 ${doneN} 道）` : '先不看了'}</Btn>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}

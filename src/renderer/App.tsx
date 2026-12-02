@@ -22,6 +22,10 @@ import { installChunkListener } from './stats/analysisStore'
 import { installReportChunkListener } from './stats/reportStore'
 import Report from './pages/Report'
 import Assistant from './pages/Assistant'
+import StudentsPage from './pages/grading/StudentsPage'
+import StudentDetail from './pages/grading/StudentDetail'
+import ResultPage from './pages/grading/ResultPage'
+import OverviewPage from './pages/grading/OverviewPage'
 import Guide from './pages/Guide'
 import Help from './pages/Help'
 import RestartGate from './components/RestartGate'
@@ -150,6 +154,10 @@ export default function App() {
                 <Route path="/review/:id" element={<ReviewPage />} />
                 <Route path="/report" element={<Report />} />
                 <Route path="/assistant" element={<Assistant />} />
+                <Route path="/students" element={<StudentsPage />} />
+                <Route path="/students/overview" element={<OverviewPage />} />
+                <Route path="/students/:sid" element={<StudentDetail />} />
+                <Route path="/students/:sid/papers/:pid" element={<ResultPage />} />
                 <Route path="/guide" element={<Guide />} />
                 <Route path="/help" element={<Help />} />
                 <Route path="/assistant-canvas-demo" element={<Suspense fallback={null}><AssistantCanvasDemo /></Suspense>} />

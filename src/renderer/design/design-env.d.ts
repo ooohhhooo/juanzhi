@@ -2,7 +2,7 @@
  * 只声明本目录用到的 Vite 能力（项目的 env.d.ts 没引入 vite/client，避免和它的 *?raw 声明重复）。
  */
 interface ImportMeta {
-  readonly env: { readonly DEV: boolean; readonly VITE_EWB_DESIGN?: string }
+  readonly env: { readonly DEV: boolean; readonly VITE_EWB_DESIGN?: string; readonly VITE_EWB_GRADING_MOCK?: string }
   glob<T = unknown>(pattern: string, options: { eager: true }): Record<string, T>
 }
 
