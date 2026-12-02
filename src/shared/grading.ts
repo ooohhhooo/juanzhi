@@ -144,3 +144,18 @@ export interface GradeReviewReq {
 }
 
 export const SMALL_PAGE_SIDE = 700
+
+// ── 1.7 追加（用户 12-02 补充的场景）──
+/** 一份卷子的「课程对标」：卷子考到的每个知识点在机构课程里是第几课（不只错题） */
+export interface CourseMapRow { kp: string; kpName: string; plain: string; total: number; wrong: number; courses: CourseHit[] }
+export interface GradeResult { courseMap: CourseMapRow[] }
+export interface GradePaper { /** 本机从卷头读到的手写名字（只在本机用来建议是哪个学员，绝不发给 AI），读不出为 '' */ nameHint: string }
+
+/** 批量上传：一次多个学员、多份卷子 */
+export interface GradeBatchGroup { studentId?: string; newStudentName?: string; photos: string[]; title?: string; examDate?: string }
+export interface GradeBatchReq { groups: GradeBatchGroup[]; subject?: string }
+
+/** 学情总览（多个学员、一段时间）：哪些知识点错得多、比上一段时间多了还是少了 */
+export interface OverviewReq { studentIds?: string[]; from?: string; to?: string }
+export interface OverviewKpRow { kp: string; kpName: string; plain: string; students: number; wrongStudents: number; wrongRate: number; prevWrongRate: number | null; courses: CourseHit[] }
+export interface OverviewResult { studentCount: number; paperCount: number; from: string; to: string; kps: OverviewKpRow[]; byMonth: Array<{ month: string; papers: number; wrongRate: number }> }
