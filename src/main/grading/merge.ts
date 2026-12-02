@@ -28,6 +28,8 @@ export interface RawItem {
   note: string
   /** 这条的「所在大题」本机识别文字（判断听力用） */
   secText?: string
+  /** 来自小图的第二套横条：只核对第一套读到的题；找不到对应的题就丢掉，不新增（糊图上两次的题号常对不上，新增会让题数翻倍） */
+  verifyOnly?: boolean
 }
 
 export interface MergedItem extends RawItem {
@@ -131,18 +133,22 @@ export function mergeItems(raw: RawItem[]): MergedItem[] {
   // 只合并来自不同横条的读法：同一条里相邻的题（12(1) 和 12(2)、没有题号的连续小题）本来就是不同的题
   const stripKey = (i: RawItem): string => `${i.photo}/${i.page}/${i.col}/${i.stripY[0]}`
   const srcs = new Map<MergedItem, Set<string>>()
-  for (const it of items) {
+  // 先处理正常的读法，再用核对用的读法去对
+  for (const it of [...items.filter(i => !i.verifyOnly), ...items.filter(i => i.verifyOnly)]) {
     const sec = secOf.get(it)!
     const no = normNo(it.no)
     const dup = out.find(o => {
       if (o.photo !== it.photo || o.page !== it.page || o.col !== it.col) return false
-      if (secOf.get(o) !== sec || normNo(o.no) !== no) return false
+      if (normNo(o.no) !== no) return false
+      // 大题号要一致；核对用的读法允许一边读不出大题号
+      const os = secOf.get(o)!
+      if (os !== sec && !(it.verifyOnly && (!os || !sec))) return false
       if (srcs.get(o)!.has(stripKey(it))) return false
       // 同一道题在两条里的位置相差不会超过一条的重叠范围；差太远是别的大题里的同号题
       if (o.absY !== null && it.absY !== null && Math.abs(o.absY - it.absY) > 0.12) return false
       return true
     })
-    if (!dup) { out.push(it); srcs.set(it, new Set([stripKey(it)])); continue }
+    if (!dup) { if (it.verifyOnly) continue; out.push(it); srcs.set(it, new Set([stripKey(it)])); continue }
     secOf.set(dup, sec)
     srcs.get(dup)!.add(stripKey(it))
     if (consistent(dup, it)) {

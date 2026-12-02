@@ -167,7 +167,7 @@ async function preparePhotos(dir: string, files: string[], ctx: PipelineCtx, say
       const q = photoQuality(pg.w, pg.h)
       const pageLines = linesInRect(safeLines, r)
       // 小图：再切一套错开半格的横条，每道题读两次（两次红笔一致才自动定）
-      const plans = q.level === 'small' ? [...planStrips(pageLines, pg.w, pg.h), ...planStrips(pageLines, pg.w, pg.h, STRIP_STEP / 2)] : planStrips(pageLines, pg.w, pg.h)
+      const plans = q.level === 'small' ? [...planStrips(pageLines, pg.w, pg.h), ...planStrips(pageLines, pg.w, pg.h, STRIP_STEP / 2, true)] : planStrips(pageLines, pg.w, pg.h)
       const strips: PreparedPage['strips'] = []
       for (const p of plans) {
         const c = cropBgra(enh, { x: p.colX[0], y: p.stripY[0], w: p.colX[1] - p.colX[0], h: p.stripY[1] - p.stripY[0] })

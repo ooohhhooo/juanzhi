@@ -79,6 +79,19 @@ const mk = (o = {}) => ({ photo: 0, page: 0, col: 0, colX: [0, 1], stripY: [0, 0
   assert.equal(S.isListeningItem({ aiAnswer: '听力' }), true); assert.equal(S.isListeningItem({ aiAnswer: 'A', secText: '「一、听力 (Listening)」' }), true); assert.equal(S.isListeningItem({ aiAnswer: 'A', secText: '三、单选' }), false)
 }
 
+// ───── 小图第二套横条：只核对、不新增 ─────
+{
+  const a = mk({ no: '1', y: 0.5 })                                        // 第一套：第 1 题，页面 0.11
+  const v1 = mk({ stripY: [0.08, 0.30], y: 0.14, no: '1', verifyOnly: true })   // 第二套读到同一题，一致 → 读了两次
+  const v2 = mk({ stripY: [0.08, 0.30], y: 0.3, no: '11', verifyOnly: true })   // 把「(A)1.」读成 11：第一套没有 → 丢掉
+  const v3 = mk({ stripY: [0.08, 0.30], y: 0.14, no: '1', sec: '', verifyOnly: true }) // 大题号读不出也能对上
+  const m = mergeItems([v2, v1, a, v3])
+  assert.equal(m.length, 1, '核对用的读法不新增题'); assert.equal(m[0].doubleRead, true); assert.equal(m[0].conflict, false)
+  const c = mergeItems([mk({ no: '1', y: 0.5 }), mk({ stripY: [0.08, 0.30], y: 0.14, no: '1', teacher: 'wrong', verifyOnly: true })])
+  assert.equal(c.length, 1); assert.equal(c[0].conflict, true, '两次红笔不一致 → 冲突'); assert.equal(c[0].teacher, 'wrong')
+  assert.equal(mergeItems([mk({ no: '7', verifyOnly: true })]).length, 0, '只有核对读法时没有题')
+}
+
 // ───── 切条计划 ─────
 {
   const line = (text, x, y, w = 0.4, h = 0.02) => ({ text, x, y, w, h })
@@ -93,7 +106,8 @@ const mk = (o = {}) => ({ photo: 0, page: 0, col: 0, colX: [0, 1], stripY: [0, 0
   const q = S.planStrips(two, 1000, 1400)
   assert.equal(q.length, 12); assert.equal(q[0].col, 0); assert.equal(q[6].col, 1); assert.ok(q[0].colX[1] > 0.45 && q[0].colX[1] < 0.55)
   // 小图第二套：错开半格（0.08 起），最后一条到底，和第一套的条位置都不同
-  const h = S.planStrips(one, 1000, 1400, S.STRIP_STEP / 2)
+  const h = S.planStrips(one, 1000, 1400, S.STRIP_STEP / 2, true)
+  assert.ok(h.every(x => x.verifyOnly === true) && p.every(x => !x.verifyOnly), '第二套标成只核对')
   assert.ok(Math.abs(h[0].stripY[0] - 0.08) < 1e-9); assert.equal(h[h.length - 1].stripY[1], 1)
   assert.ok(h.every(x => p.every(y => Math.abs(x.stripY[0] - y.stripY[0]) > 0.01)), '两套横条起点不重合')
 }

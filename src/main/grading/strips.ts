@@ -18,6 +18,8 @@ export interface StripPlan {
   stripY: [number, number]
   /** 所在大题的本机识别文字（可能有错字），没有为 '' */
   label: string
+  /** 小图的第二套横条：只用来核对第一套读到的题，不新增题（见 merge.ts） */
+  verifyOnly?: boolean
 }
 
 /** 页内的文字行（相对这一页的 0–1 坐标）→ 每条的位置和标签 */
@@ -25,7 +27,7 @@ export interface StripPlan {
  * 切条计划。offset：第一条从多高开始（0–1）。小图会再切一套错开半格的（offset = STRIP_STEP / 2），
  * 让每道题都被两条不同的横条读到，两次红笔读得一致才自动定（小图上单次读红笔不稳，见 verdict.ts）
  */
-export function planStrips(lines: TextLine[], pageW: number, pageH: number, offset = 0): StripPlan[] {
+export function planStrips(lines: TextLine[], pageW: number, pageH: number, offset = 0, verifyOnly = false): StripPlan[] {
   // 分栏：页面不宽也照样找栏缝（把宽度当成 2 倍高，绕过「横幅才拆」的判断）
   const gut = findSpreadSplit(lines, pageH * 2, pageH)
   const cols: Array<[number, number]> = gut == null ? [[0, 1]] : [[0, gut + 0.01], [gut - 0.01, 1]]
@@ -37,7 +39,7 @@ export function planStrips(lines: TextLine[], pageW: number, pageH: number, offs
       const y0 = y, y1 = Math.min(1, y + STRIP_H)
       const sec = secs.filter(s => s.x + s.w / 2 >= cx0 && s.x + s.w / 2 <= cx1 && s.y < y1 - 0.03).sort((a, b) => b.y - a.y)[0]
       const text = sec ? lines.filter(l => l.y >= sec.y - 0.002 && l.y < sec.y + 0.045 && Math.abs(l.x - sec.x) < 0.1).map(l => l.text).join('') : ''
-      out.push({ col, colX: [cx0, cx1], stripY: [y0, y1], label: text ? `这一条所在的大题（本机识别，可能有错字）：「${text.slice(0, 70)}」` : '' })
+      out.push({ col, colX: [cx0, cx1], stripY: [y0, y1], label: text ? `这一条所在的大题（本机识别，可能有错字）：「${text.slice(0, 70)}」` : '', ...(verifyOnly ? { verifyOnly: true } : {}) })
       if (y1 >= 1) break
     }
   })
@@ -72,7 +74,7 @@ export function parseStripReply(value: unknown, strips: Array<StripPlan & { phot
     const y = typeof r.y === 'number' && Number.isFinite(r.y) && r.y >= 0 && r.y <= 1 ? r.y : null
     const aiSure = r.ai_sure === true || r.ai_sure === 'true'
     out.push({
-      photo: s.photo, page: s.page, col: s.col, colX: s.colX, stripY: s.stripY,
+      photo: s.photo, page: s.page, col: s.col, colX: s.colX, stripY: s.stripY, verifyOnly: s.verifyOnly || undefined,
       sec: str(r.sec), no: str(r.no), teacher: TEACHER[str(r.teacher).toLowerCase()] ?? 'unclear',
       teacherEvidence: str(r.teacher_evidence).slice(0, 80), student: str(r.student), aiAnswer: str(r.ai_answer), aiSure,
       stem: str(r.stem).slice(0, 60), y, note: str(r.note).slice(0, 80), secText: s.label
