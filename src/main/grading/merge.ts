@@ -88,13 +88,19 @@ export function absY(it: Pick<RawItem, 'y' | 'stripY'>): number | null {
 const PESSIMISM: Record<TeacherMark, number> = { wrong: 3, unclear: 2, none: 1, right: 0 }
 
 /** 同一道题的两次读法一致吗：老师批改、学生答案、AI 答案都要一样 */
+/** AI 没给出真答案（听力 / ? / 空） */
+const noAi = (s: string): boolean => { const t = s.trim(); return t === '' || t === '?' || t === '？' || t === '听力' }
+
+/**
+ * 两次读法是否一致：老师批改必须一样；学生答案两次都读出来时要一样（一次读出、一次看不清不算矛盾）；
+ * AI 答案两次都给出时要一样（一次给出、一次给不出不算矛盾）
+ */
 function consistent(a: RawItem, b: RawItem): boolean {
   if (a.teacher !== b.teacher) return false
   const ua = isUnreadable(a.student), ub = isUnreadable(b.student)
-  if (ua !== ub) return false
-  if (!ua && !sameAnswer(a.student, b.student) && !(a.student.trim() === '' && b.student.trim() === '')) return false
-  const x = a.aiAnswer.trim(), y = b.aiAnswer.trim()
-  return x === y || sameAnswer(x, y)
+  if (!ua && !ub && !sameAnswer(a.student, b.student) && !(a.student.trim() === '' && b.student.trim() === '')) return false
+  if (!noAi(a.aiAnswer) && !noAi(b.aiAnswer) && !(a.aiAnswer.trim() === b.aiAnswer.trim() || sameAnswer(a.aiAnswer, b.aiAnswer))) return false
+  return true
 }
 
 /** 两次读的取舍：老师批改更悲观的那次；一样悲观就取学生答案读得出的那次，再取 AI 有把握的 */
@@ -158,6 +164,9 @@ export function mergeItems(raw: RawItem[]): MergedItem[] {
       // 题干取更长的那份
       if (it.stem.length > dup.stem.length) dup.stem = it.stem
       if (it.aiSure && !dup.aiSure) dup.aiSure = true
+      // 一次没读出来的，用另一次读出来的补上
+      if (isUnreadable(dup.student) && !isUnreadable(it.student)) dup.student = it.student
+      if (noAi(dup.aiAnswer) && !noAi(it.aiAnswer) && dup.aiAnswer.trim() !== '听力') { dup.aiAnswer = it.aiAnswer; dup.aiSure = it.aiSure }
     } else {
       const keep = pickPessimistic(dup, it)
       const idx = out.indexOf(dup)

@@ -29,9 +29,9 @@ const mk = (o = {}) => ({ photo: 0, page: 0, col: 0, colX: [0, 1], stripY: [0, 0
   // 学生答案不一样也算不一致
   const m = mergeItems([mk({ student: 'C' }), mk({ stripY: [0.16, 0.38], y: 0.07, student: 'B' })])
   assert.equal(m[0].conflict, true)
-  // 学生答案一边读得出一边读不出：不一致，取读得出的
+  // 学生答案一边读得出一边读不出：不算矛盾（红笔一样），用读得出的补上
   const m2 = mergeItems([mk({ teacher: 'none', student: '?' }), mk({ stripY: [0.16, 0.38], y: 0.07, teacher: 'none', student: 'B' })])
-  assert.equal(m2[0].conflict, true); assert.equal(m2[0].student, 'B')
+  assert.equal(m2[0].conflict, false); assert.equal(m2[0].doubleRead, true); assert.equal(m2[0].student, 'B')
   // 判断题 √ 和 T 一致
   const m3 = mergeItems([mk({ student: '√', aiAnswer: 'T' }), mk({ stripY: [0.16, 0.38], y: 0.07, student: 'T', aiAnswer: '√' })])
   assert.equal(m3[0].doubleRead, true)
@@ -90,6 +90,12 @@ const mk = (o = {}) => ({ photo: 0, page: 0, col: 0, colX: [0, 1], stripY: [0, 0
   const c = mergeItems([mk({ no: '1', y: 0.5 }), mk({ stripY: [0.08, 0.30], y: 0.14, no: '1', teacher: 'wrong', verifyOnly: true })])
   assert.equal(c.length, 1); assert.equal(c[0].conflict, true, '两次红笔不一致 → 冲突'); assert.equal(c[0].teacher, 'wrong')
   assert.equal(mergeItems([mk({ no: '7', verifyOnly: true })]).length, 0, '只有核对读法时没有题')
+  // 一次学生答案看不清、一次读出来：不算矛盾，用读出来的补上；AI 答案同理
+  const f = mergeItems([mk({ no: '2', y: 0.5, student: '?', aiAnswer: '?' }), mk({ stripY: [0.08, 0.30], y: 0.14, no: '2', student: 'B', aiAnswer: 'B', verifyOnly: true })])
+  assert.equal(f.length, 1); assert.equal(f[0].conflict, false); assert.equal(f[0].doubleRead, true); assert.equal(f[0].student, 'B'); assert.equal(f[0].aiAnswer, 'B')
+  // 两次都读出来但不一样：矛盾
+  const g = mergeItems([mk({ no: '2', y: 0.5, student: 'A' }), mk({ stripY: [0.08, 0.30], y: 0.14, no: '2', student: 'B', verifyOnly: true })])
+  assert.equal(g[0].conflict, true)
 }
 
 // ───── 切条计划 ─────
