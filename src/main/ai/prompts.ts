@@ -50,6 +50,8 @@ import p6AssignSystem from './prompts/p6_classify_assign.system.txt?raw'
 import p6AssignUser from './prompts/p6_classify_assign.user.txt?raw'
 import p7RoleSystem from './prompts/p7_role_draft.system.txt?raw'
 import p7RoleUser from './prompts/p7_role_draft.user.txt?raw'
+import p8StripSystem from './prompts/p8_grade_strip.system.txt?raw'
+import p8StripUser from './prompts/p8_grade_strip.user.txt?raw'
 // 语文 / 数学版本（文件名 <id>.<学科>.<part>.txt）
 import cn_p1_text_system from './prompts/p1_text.chinese.system.txt?raw'
 import cn_p1_text_user from './prompts/p1_text.chinese.user.txt?raw'
@@ -154,6 +156,7 @@ const DEFAULTS: Record<string, string> = {
   'p6_classify_propose.system': trimEnd(p6ProposeSystem), 'p6_classify_propose.user': trimEnd(p6ProposeUser),
   'p6_classify_assign.system': trimEnd(p6AssignSystem), 'p6_classify_assign.user': trimEnd(p6AssignUser),
   'p7_role_draft.system': trimEnd(p7RoleSystem), 'p7_role_draft.user': trimEnd(p7RoleUser),
+  'p8_grade_strip.system': trimEnd(p8StripSystem), 'p8_grade_strip.user': trimEnd(p8StripUser),
   // ───── 语文（docs/prompts/v6-语文.md） ─────
   'chinese:p1_text.system': trimEnd(cn_p1_text_system), 'chinese:p1_text.user': trimEnd(cn_p1_text_user),
   'chinese:p1_vision.system': trimEnd(cn_p1_vision_system), 'chinese:p1_vision.user': trimEnd(cn_p1_vision_user),
@@ -208,7 +211,8 @@ const TITLES: Record<PromptId, string> = {
   p5_course_textbook: 'P5 课程对照：教材 / 整本书按单元挑知识点',
   p6_classify_propose: 'P6 文字归类：从抽样文字里提出类别',
   p6_classify_assign: 'P6 文字归类：把每条文字归入类别',
-  p7_role_draft: 'P7 助手角色：根据岗位和选择生成角色草稿'
+  p7_role_draft: 'P7 助手角色：根据岗位和选择生成角色草稿',
+  p8_grade_strip: 'P8 批改卷：逐条读老师的批改和学生答案'
 }
 
 const P1_COMMON = ['KNOWLEDGE_TREE', 'QUESTION_TYPES', 'FILE_NAME', 'KNOWN_META', 'BATCH_INFO', 'BATCH_PREFIX', 'PREV_CONTEXT']
@@ -230,7 +234,8 @@ export const PLACEHOLDERS: Record<PromptId, string[]> = {
   p5_course_textbook: ['SUBJECT_NAME', 'UNIT_TITLE', 'UNIT_NO', 'UNIT_TOTAL', 'PAGE_RANGE', 'UNIT_HEADINGS', 'UNIT_OPENING', 'KP_CANDIDATES'],
   p6_classify_propose: ['FIELD_NAME', 'TOTAL_COUNT', 'SAMPLE_COUNT', 'TEXT_LINES', 'EXISTING_CATEGORIES'],
   p6_classify_assign: ['FIELD_NAME', 'CATEGORIES', 'TEXT_LINES'],
-  p7_role_draft: ['SCENE', 'JOB', 'TASKS', 'REPORT_TO', 'STYLE', 'EXTRA', 'TOOL_LIST', 'SKILL_LIST']
+  p7_role_draft: ['SCENE', 'JOB', 'TASKS', 'REPORT_TO', 'STYLE', 'EXTRA', 'TOOL_LIST', 'SKILL_LIST'],
+  p8_grade_strip: ['COUNT']
 }
 function overrides(): Record<string, string> {
   const row = getDb().prepare('SELECT value_json FROM settings WHERE key = ?').get(SETTINGS_KEY) as { value_json: string } | undefined
