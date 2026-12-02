@@ -1,0 +1,13 @@
+【学员】{{STUDENT_CODE}}　{{GRADE_INFO}}
+【整卷情况】{{TOTALS}}
+
+【做得好的地方】
+{{GOOD_KPS}}
+
+【错的地方】（知识点白话 | 错了几题 | 孩子错的例子）
+{{WEAK_KPS}}
+
+【对应课程】（空 = 没有导入课程）
+{{COURSES}}
+
+请按 system 中的格式只输出 JSON。

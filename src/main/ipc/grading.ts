@@ -15,7 +15,7 @@ import {
 import { cancelGrading, isGradingActive, removeGradingPaper, retryGrading, uploadGradeBatch, uploadGradePaper } from '../grading/queue'
 import { cropItem, finishStatus, pageFile, readNameHint, refreshPaperTexts } from '../grading/pipeline'
 import { computeKpStates, computeOverview } from '../grading/kp-state'
-import { buildCourseMap } from '../grading/course-hit'
+import { courseHitsFor } from '../grading/course-hit'
 import { exportParentDocx, exportParentPng, exportRenewalDocx } from '../grading/export'
 
 const Id = z.string().min(1).max(64)
@@ -58,11 +58,11 @@ export function buildOverview(req: { studentIds?: string[]; from?: string; to?: 
   const rows = kpRowsAll(req.studentIds, addDays(from, -span), to)
   const db = getDb()
   const subjects = (db.prepare('SELECT DISTINCT subject FROM grade_papers').all() as any[]).map(r => String(r.subject))
+  // 知识点 → 机构课程：按卷子出现过的学科依次查，先查到的为准
   const courses = (kps: string[]): Map<string, CourseHit[]> => {
     const out = new Map<string, CourseHit[]>()
-    const fake = kps.map((kp, i) => ({ id: i + 1, paperId: '', photo: 0, page: 0, sec: '', no: '', stem: '', isListening: false, teacherMark: 'wrong', teacherEvidence: '', studentAnswer: '', aiAnswer: '', aiSure: false, verdict: 'wrong', source: 'both', reviewReason: null, box: null, kpMain: kp, kpSecondary: [], qtype: '', score: null, explain: '', doubleRead: false }) as GradeItem)
     for (const subject of subjects.length ? subjects : ['english']) {
-      try { for (const r of buildCourseMap(db, fake, subject)) if (r.courses.length && !out.has(r.kp)) out.set(r.kp, r.courses) } catch (e) { console.warn(`[grading] 总览对应课程失败: ${(e as Error).message}`) }
+      try { for (const [kp, hits] of courseHitsFor(db, kps, subject)) if (hits.length && !out.has(kp)) out.set(kp, hits) } catch (e) { console.warn(`[grading] 总览对应课程失败: ${(e as Error).message}`) }
     }
     return out
   }

@@ -52,6 +52,12 @@ import p7RoleSystem from './prompts/p7_role_draft.system.txt?raw'
 import p7RoleUser from './prompts/p7_role_draft.user.txt?raw'
 import p8StripSystem from './prompts/p8_grade_strip.system.txt?raw'
 import p8StripUser from './prompts/p8_grade_strip.user.txt?raw'
+import p8KpSystem from './prompts/p8_grade_kp.system.txt?raw'
+import p8KpUser from './prompts/p8_grade_kp.user.txt?raw'
+import p8ExplainSystem from './prompts/p8_grade_explain.system.txt?raw'
+import p8ExplainUser from './prompts/p8_grade_explain.user.txt?raw'
+import p8TextSystem from './prompts/p8_grade_text.system.txt?raw'
+import p8TextUser from './prompts/p8_grade_text.user.txt?raw'
 // 语文 / 数学版本（文件名 <id>.<学科>.<part>.txt）
 import cn_p1_text_system from './prompts/p1_text.chinese.system.txt?raw'
 import cn_p1_text_user from './prompts/p1_text.chinese.user.txt?raw'
@@ -157,6 +163,9 @@ const DEFAULTS: Record<string, string> = {
   'p6_classify_assign.system': trimEnd(p6AssignSystem), 'p6_classify_assign.user': trimEnd(p6AssignUser),
   'p7_role_draft.system': trimEnd(p7RoleSystem), 'p7_role_draft.user': trimEnd(p7RoleUser),
   'p8_grade_strip.system': trimEnd(p8StripSystem), 'p8_grade_strip.user': trimEnd(p8StripUser),
+  'p8_grade_kp.system': trimEnd(p8KpSystem), 'p8_grade_kp.user': trimEnd(p8KpUser),
+  'p8_grade_explain.system': trimEnd(p8ExplainSystem), 'p8_grade_explain.user': trimEnd(p8ExplainUser),
+  'p8_grade_text.system': trimEnd(p8TextSystem), 'p8_grade_text.user': trimEnd(p8TextUser),
   // ───── 语文（docs/prompts/v6-语文.md） ─────
   'chinese:p1_text.system': trimEnd(cn_p1_text_system), 'chinese:p1_text.user': trimEnd(cn_p1_text_user),
   'chinese:p1_vision.system': trimEnd(cn_p1_vision_system), 'chinese:p1_vision.user': trimEnd(cn_p1_vision_user),
@@ -212,7 +221,10 @@ const TITLES: Record<PromptId, string> = {
   p6_classify_propose: 'P6 文字归类：从抽样文字里提出类别',
   p6_classify_assign: 'P6 文字归类：把每条文字归入类别',
   p7_role_draft: 'P7 助手角色：根据岗位和选择生成角色草稿',
-  p8_grade_strip: 'P8 批改卷：逐条读老师的批改和学生答案'
+  p8_grade_strip: 'P8 批改卷：逐条读老师的批改和学生答案',
+  p8_grade_kp: 'P8 批改卷：给每道题标知识点和题型',
+  p8_grade_explain: 'P8 批改卷：错题讲解、举一反三、家长话术、总结',
+  p8_grade_text: 'P8 批改卷：只重写家长话术和总结（改对错后、没有错题时）'
 }
 
 const P1_COMMON = ['KNOWLEDGE_TREE', 'QUESTION_TYPES', 'FILE_NAME', 'KNOWN_META', 'BATCH_INFO', 'BATCH_PREFIX', 'PREV_CONTEXT']
@@ -235,7 +247,10 @@ export const PLACEHOLDERS: Record<PromptId, string[]> = {
   p6_classify_propose: ['FIELD_NAME', 'TOTAL_COUNT', 'SAMPLE_COUNT', 'TEXT_LINES', 'EXISTING_CATEGORIES'],
   p6_classify_assign: ['FIELD_NAME', 'CATEGORIES', 'TEXT_LINES'],
   p7_role_draft: ['SCENE', 'JOB', 'TASKS', 'REPORT_TO', 'STYLE', 'EXTRA', 'TOOL_LIST', 'SKILL_LIST'],
-  p8_grade_strip: ['COUNT']
+  p8_grade_strip: ['COUNT'],
+  p8_grade_kp: ['SUBJECT_NAME', 'STUDENT_CODE', 'GRADE_INFO', 'KNOWLEDGE_TREE', 'QUESTION_TYPES', 'ITEMS'],
+  p8_grade_explain: ['SUBJECT_NAME', 'STUDENT_CODE', 'GRADE_INFO', 'TOTALS', 'GOOD_KPS', 'WRONG_ITEMS', 'PRACTICE_KPS', 'COURSES', 'PART_NOTE'],
+  p8_grade_text: ['SUBJECT_NAME', 'STUDENT_CODE', 'GRADE_INFO', 'TOTALS', 'GOOD_KPS', 'WEAK_KPS', 'COURSES']
 }
 function overrides(): Record<string, string> {
   const row = getDb().prepare('SELECT value_json FROM settings WHERE key = ?').get(SETTINGS_KEY) as { value_json: string } | undefined

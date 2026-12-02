@@ -258,6 +258,12 @@ export function buildItems(raw: RawItem[], smallPages: Set<string>): NewItem[] {
 const photoFiles = (dir: string): string[] =>
   fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^src-\d+\./.test(f)).sort((a, b) => parseInt(a.slice(4)) - parseInt(b.slice(4))).map(f => path.join(dir, f)) : []
 
+function namesOf(paperId: string): string[] {
+  const row = getPaperRow(paperId)
+  const st = row ? getStudent(row.student_id) : null
+  return [st?.name ?? '', String(row?.name_hint ?? '')].map(s => s.trim()).filter(s => s.length >= 2)
+}
+
 function analyzeInputOf(paperId: string): AnalyzeInput {
   const row = getPaperRow(paperId)
   const st = getStudent(row.student_id)
@@ -309,7 +315,8 @@ export async function runGradePaper(paperId: string, ctx: PipelineCtx): Promise<
   setPaperStatus(paperId, 'analyzing', '正在分析错题')
   say('analyze', 80, '正在分析错题')
   const input = analyzeInputOf(paperId)
-  const out = await analyzePaper(input, { signal: ctx.signal, onProgress: m => say('analyze', 85, m) })
+  // 卷面文字里可能混进孩子的名字（OCR 读到的手写）：把真名和卷头读到的名字交给分析模块兜底抹掉
+  const out = await analyzePaper(input, { signal: ctx.signal, onProgress: m => say('analyze', 85, m), names: namesOf(paperId) })
   check(ctx)
   applyItemAnalysis(out.items)
   saveAnalysis(paperId, { weakKps: out.weakKps, practice: out.practice, parentMessage: out.parentMessage, summary: out.summary, usage })
@@ -337,7 +344,7 @@ export async function refreshPaperTexts(paperId: string, signal: AbortSignal): P
     items: input.items.map(i => ({ id: i.id, kpMain: i.kpMain, kpSecondary: i.kpSecondary, qtype: i.qtype, explain: i.explain })),
     weakKps: prevStored.weakKps, practice: prevStored.practice, parentMessage: prevStored.parentMessage, summary: prevStored.summary
   }
-  const t = await refreshTexts(input, prev, { signal })
+  const t = await refreshTexts(input, prev, { signal, names: namesOf(paperId) })
   saveAnalysis(paperId, { ...prevStored, weakKps: t.weakKps, parentMessage: t.parentMessage, summary: t.summary })
   finishStatus(paperId)
 }

@@ -42,6 +42,7 @@ const CAPABILITY: Array<{ tools: string[]; text: string }> = [
   { tools: ['lesson_kps'], text: '备课（查某一节的知识点和例题）' },
   { tools: ['card_make'], text: '做分享卡片' },
   { tools: ['report_generate'], text: '生成考情报告' },
+  { tools: ['student_list', 'student_report'], text: '查学员的批改卷情况（知识点前后变化、最近错题）' },
   { tools: ['paper_import'], text: '导入试卷' },
   { tools: ['doc_create'], text: '写文档、存表格' },
   { tools: ['output_export'], text: '导出文件' }
