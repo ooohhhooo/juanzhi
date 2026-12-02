@@ -153,7 +153,17 @@ function handleLockRequest(cmd: string): { result: string } {
   return { result: 'quitting' }
 }
 
-if (cliArgs) {
+if (process.env.EWB_GRADE_LAB) {
+  // 批改卷识别实验台（只在开发时用，见 grading/lab.ts）：不开窗口、不抢单实例锁，跑完就退出
+  app.whenReady().then(async () => {
+    try {
+      await initDatabase()
+      const { runGradeLab } = await import('./grading/lab')
+      await runGradeLab(process.env.EWB_GRADE_LAB!)
+    } catch (e) { process.stderr.write(`[lab] ${(e as Error).message}\n`) }
+    app.exit(0)
+  })
+} else if (cliArgs) {
   startCliMode(cliArgs)
 } else if (!app.requestSingleInstanceLock()) {
   app.quit()
