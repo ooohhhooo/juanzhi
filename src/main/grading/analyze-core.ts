@@ -3,6 +3,7 @@
  * 发给 AI 的内容只含学员代号；真名不在输入里，调用方还可以传一份「要抹掉的名字」做兜底（见 scrub）。
  */
 import { z } from 'zod'
+import { rightAnswerOf } from '../../shared/grading.ts'
 import type { CourseHit, GradeItem, GradeResult, Verdict } from '../../shared/grading.ts'
 import { courseLine } from './course-hit.ts'
 
@@ -73,10 +74,18 @@ export const verdictText = (v: Verdict): string => (v === 'right' ? '对' : v ==
 const GRADE_INFO = (g: number | null): string => (g ? `${g} 年级` : '')
 export const gradeInfo = GRADE_INFO
 
-/** 参考答案没法用（听力、AI 做不了）时写「（未知）」 */
-export const correctAnswerOf = (it: GradeItem): string => {
-  const a = it.aiAnswer.trim()
-  return !a || a === '?' || a === '？' || a === '听力' ? '（未知）' : a
+/** 正确答案：程序推出来的（判断题）优先，其次 AI 做的参考答案；都没法用（听力、AI 做不了）时写「（未知）」 */
+export const correctAnswerOf = (it: GradeItem): string => rightAnswerOf(it) || '（未知）'
+
+/** 学生答案给 AI 看时的说明：原样给，并说清 ✗ / × 是学生写的「错」、√ 是「对」；读不出写「（没写）」或「（看不清）」 */
+export function studentAnswerText(it: GradeItem): string {
+  const a = it.studentAnswer.trim()
+  if (!a) return '（没写）'
+  if (/^[?？\s]+$/.test(a)) return '（看不清）'
+  const n = a.normalize('NFKC').replace(/[\s()（）.。]/g, '').toLowerCase()
+  if (['✗', '✘', '×', '✕', '❌', 'f', 'false', '错', '错误'].includes(n)) return `${cell(a, 30)}（学生写的“错”）`
+  if (['√', '✓', '✔', '☑', 't', 'true', '对', '正确'].includes(n)) return `${cell(a, 30)}（学生写的“对”）`
+  return cell(a, 40)
 }
 
 // ───────── 给 AI 的文字 ─────────
@@ -134,7 +143,7 @@ export function buildWeakKps(items: GradeItem[], kpInfo: Map<string, KpInfo>, hi
 export function wrongLines(wrong: GradeItem[], kpInfo: Map<string, KpInfo>, code: string, names: string[]): string {
   return wrong.map(it => {
     const k = kpInfo.get(it.kpMain)
-    return [it.id, cell(it.sec, 20), cell(it.no, 12), cell(it.stem, 60), cell(it.studentAnswer, 40) || '?', cell(correctAnswerOf(it), 40), cell(k ? (k.plain || k.name) : '', 50)].join(' | ')
+    return [it.id, cell(it.sec, 20), cell(it.no, 12), cell(it.stem, 60), studentAnswerText(it), cell(correctAnswerOf(it), 40), it.isListening ? '听力' : '笔试', cell(k ? (k.plain || k.name) : '', 50)].join(' | ')
   }).map(l => scrub(l, code, names)).join('\n')
 }
 
@@ -200,9 +209,12 @@ export function cleanPractice(raw: z.infer<typeof ExplainOutSchema>['practice'],
 
 /** AI 漏了某道错题的讲解时，用程序拼一句保底的 */
 export function fallbackExplain(it: GradeItem): string {
-  const mine = it.studentAnswer.trim() && it.studentAnswer.trim() !== '?' ? `孩子写的是「${cell(it.studentAnswer, 30)}」，` : ''
+  const raw = it.studentAnswer.trim()
+  const sa = studentAnswerText(it)
+  const mine2 = sa === '（没写）' || sa === '（看不清）' ? '' : sa.endsWith('”）') ? `孩子写的是「${cell(raw, 30)}」（判断为“${sa.slice(-3, -2)}”），` : `孩子写的是「${cell(raw, 30)}」，`
   const right = correctAnswerOf(it)
-  return right === '（未知）' ? `${mine}这道题没做对，建议结合课本再练一练同类题。` : `${mine}正确答案是「${cell(right, 30)}」，建议对照课本再看一遍。`
+  if (right !== '（未知）') return `${mine2}正确答案是「${cell(right, 30)}」，建议对照课本再看一遍。`
+  return it.isListening ? `${mine2}这道听力题没做对，平时可以多听几遍原文、边听边抓关键词。` : `${mine2}这道题没做对，建议结合课本再练一练同类题。`
 }
 
 // ───────── 没有 AI 时的保底话术 ─────────

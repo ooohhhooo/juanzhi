@@ -52,6 +52,8 @@ export interface GradeItem {
   explain: string
   /** 被两条横条都读到、两次读法一致 */
   doubleRead: boolean
+  /** 程序推出来的正确答案（读出来时不存库，按对错和学生答案现算）：判断题判错 = 学生答案的反面，判对 = 学生答案；界面「正确答案」优先显示它 */
+  rightAnswer?: string
 }
 
 export type GradePaperStatus = 'queued' | 'preparing' | 'reading' | 'analyzing' | 'review' | 'done' | 'failed'
@@ -148,7 +150,7 @@ export const SMALL_PAGE_SIDE = 700
 // ── 1.7 追加（用户 12-02 补充的场景）──
 /** 一份卷子的「课程对标」：卷子考到的每个知识点在机构课程里是第几课（不只错题） */
 export interface CourseMapRow { kp: string; kpName: string; plain: string; total: number; wrong: number; courses: CourseHit[] }
-export interface GradeResult { courseMap: CourseMapRow[] }
+export interface GradeResult { courseMap: CourseMapRow[]; /** 处理时程序做了什么、老师要知道的一句话（比如卷头没认出姓名栏已按惯例遮挡）；没有为空 */ notice?: string }
 export interface GradePaper { /** 本机从卷头读到的手写名字（只在本机用来建议是哪个学员，绝不发给 AI），读不出为 '' */ nameHint: string }
 
 /** 批量上传：一次多个学员、多份卷子 */
@@ -159,3 +161,58 @@ export interface GradeBatchReq { groups: GradeBatchGroup[]; subject?: string }
 export interface OverviewReq { studentIds?: string[]; from?: string; to?: string }
 export interface OverviewKpRow { kp: string; kpName: string; plain: string; students: number; wrongStudents: number; wrongRate: number; prevWrongRate: number | null; courses: CourseHit[] }
 export interface OverviewResult { studentCount: number; paperCount: number; from: string; to: string; kps: OverviewKpRow[]; byMonth: Array<{ month: string; papers: number; wrongRate: number }> }
+
+
+// ── 正确答案推断（听力判断题没有参考答案时用）──
+const PAIRS: Array<[string[], string[]]> = [
+  [['√', '✓', '✔', '☑'], ['×', '✗', '✘', '✕', '❌']],
+  [['t', 'true'], ['f', 'false']],
+  [['对', '正确'], ['错', '错误']]
+]
+/** 学生答案是不是「二选一」的写法；是的话返回它的反面（保持同一种写法：T → F、对 → 错、√ → ×） */
+export function oppositeAnswer(student: string): string | null {
+  const bare = String(student ?? '').normalize('NFKC').trim().toLowerCase().replace(/[\s()（）[\]【】.。,，;；:：]/g, '')
+  const raw = String(student ?? '').normalize('NFKC').trim().replace(/[\s()（）[\]【】.。,，;；:：]/g, '')
+  for (const [a, b] of PAIRS) {
+    const ia = a.indexOf(bare), ib = b.indexOf(bare)
+    if (ia >= 0) return upperLike(raw, b[ia])
+    if (ib >= 0) return upperLike(raw, a[ib])
+  }
+  return null
+}
+const upperLike = (orig: string, v: string): string => (/^[A-Z]+$/.test(orig) && /^[a-z]+$/.test(v) ? v.toUpperCase() : v)
+
+const NO_REF = new Set(['', '?', '？', '听力'])
+/**
+ * 推正确答案：判对 → 就是学生答案（读得出才算）；判错、AI 又没有参考答案（听力 / 看不清）、而且是二选一的题 → 学生答案的反面。其余推不出，返回 undefined。
+ */
+export function inferRightAnswer(it: Pick<GradeItem, 'verdict' | 'studentAnswer' | 'aiAnswer'>): string | undefined {
+  const mine = String(it.studentAnswer ?? '').trim()
+  if (!mine || /^[?？\s]+$/.test(mine) || /看不清|无法辨认|辨认不清/.test(mine)) return undefined
+  if (it.verdict === 'right') return mine
+  if (it.verdict === 'wrong' && NO_REF.has(String(it.aiAnswer ?? '').trim())) return oppositeAnswer(mine) ?? undefined
+  return undefined
+}
+
+/** 界面和讲解用的「正确答案」：推出来的优先，其次 AI 做的参考答案；都没有为 '' */
+export function rightAnswerOf(it: Pick<GradeItem, 'verdict' | 'studentAnswer' | 'aiAnswer' | 'rightAnswer'>): string {
+  const r = it.rightAnswer ?? inferRightAnswer(it)
+  if (r) return r
+  const a = String(it.aiAnswer ?? '').trim()
+  return NO_REF.has(a) ? '' : a
+}
+
+/** YYYY-MM-DD 并且是真实存在的日期（2026-13-45、2026-02-30 都不行） */
+export function isValidYmd(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s ?? ''))
+  if (!m) return false
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])
+  if (y < 1900 || y > 2999 || mo < 1 || mo > 12 || d < 1) return false
+  return d <= new Date(Date.UTC(y, mo, 0)).getUTCDate()
+}
+
+/** 「看一眼」提交后的返回：对错一定已经保存；textsUpdated = false 表示后台重写讲解 / 话术失败了 */
+export type GradeReviewResult = GradeResult & { textsUpdated: boolean }
+
+/** 重试参数：reread = true 表示清掉已读出的题和点过的对错，整份重新读照片（要再花一次读图的钱） */
+export interface GradeRetryOpts { reread?: boolean }

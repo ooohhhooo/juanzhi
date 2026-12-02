@@ -9,8 +9,8 @@ import type { GradeItem, TeacherMark } from '../../shared/grading'
 
 export const STRIP_H = 0.22
 export const STRIP_STEP = 0.16
-/** 一次发给模型几条 */
-export const STRIPS_PER_CALL = 6
+/** 一次发给模型几条（每次条数多，模型要输出很久；少一点、多发几次并发跑更快） */
+export const STRIPS_PER_CALL = 3
 
 export interface StripPlan {
   col: number
@@ -77,12 +77,51 @@ export function parseStripReply(value: unknown, strips: Array<StripPlan & { phot
   return out
 }
 
+/** 回复顶层的卷面分数：老师写在卷头 / 分数栏的总得分（原样）和卷面满分；看不到为 null */
+export function parseStripMeta(value: unknown): { score: string | null; full: number | null } {
+  const v = value as any
+  const sRaw = v?.score_written
+  const score = (typeof sRaw === 'string' ? sRaw : typeof sRaw === 'number' ? String(sRaw) : '').trim().slice(0, 20)
+  const fRaw = v?.full_score
+  const f = typeof fRaw === 'number' ? fRaw : typeof fRaw === 'string' && /^\d+(\.\d+)?$/.test(fRaw.trim()) ? Number(fRaw) : NaN
+  return { score: score && !/^(null|无|没有|none)$/i.test(score) ? score : null, full: Number.isFinite(f) && f > 0 && f <= 1000 ? f : null }
+}
+
 /** 一道题在页面上的位置（0–1，左上右下），读不出垂直位置返回 null：x 用栏的范围，y 取题号那行上下一小段 */
 export function boxOf(it: { colX: [number, number]; absY: number | null }): GradeItem['box'] {
   if (it.absY === null) return null
   const y0 = Math.max(0, it.absY - 0.035), y1 = Math.min(1, it.absY + 0.065)
   const r = (v: number) => Math.round(v * 10000) / 10000
   return [r(it.colX[0]), r(y0), r(it.colX[1]), r(y1)]
+}
+
+/**
+ * 一批题的框：同一页同一栏按位置排序，每道题下边界取「下一道题的位置减一点」和「自己位置 + 0.08」中较小的；
+ * 上边界取「自己位置 - 0.02」和「上一道题的下边界」中较大的，这样题目间距小时框也不会叠在一起。读不出位置的题框是 null、不参与排序。
+ * 返回和输入同样顺序的数组。
+ */
+export function layoutBoxes(items: Array<{ photo: number; page: number; col: number; colX: [number, number]; absY: number | null }>): Array<GradeItem['box']> {
+  const out: Array<GradeItem['box']> = items.map(() => null)
+  const groups = new Map<string, number[]>()
+  items.forEach((it, i) => {
+    if (it.absY === null) return
+    const k = `${it.photo}/${it.page}/${it.col}`
+    groups.set(k, [...(groups.get(k) ?? []), i])
+  })
+  const r = (v: number) => Math.round(v * 10000) / 10000
+  for (const idx of groups.values()) {
+    idx.sort((a, b) => items[a].absY! - items[b].absY!)
+    let prevBottom = 0
+    idx.forEach((i, n) => {
+      const y = items[i].absY!
+      const next = n + 1 < idx.length ? items[idx[n + 1]].absY! - 0.005 : Infinity
+      const bottom = Math.min(1, y + 0.08, Math.max(next, y + 0.005))
+      const top = Math.max(0, y - 0.02, prevBottom)
+      out[i] = [r(items[i].colX[0]), r(top), r(items[i].colX[1]), r(bottom)]
+      prevBottom = bottom
+    })
+  }
+  return out
 }
 
 /** 听力题：AI 说「听力」，或者所在大题的标题里有「听」「录音」 */
@@ -121,4 +160,22 @@ export function nameHintFrom(lines: TextLine[]): string {
     for (const o of near) { const h = ok(o.text.replace(LABELS_AFTER, '')); if (h) return h }
   }
   return ''
+}
+
+// ───────── 小的纯函数（pipeline / queue 用，放这里方便单测）─────────
+
+/** 兜底遮挡：标签字 / 装订线 / 页边都没认出姓名栏时，把第一页（左页）最上面一条涂掉 */
+export const FALLBACK_TOP = 0.12
+export const FALLBACK_NOTICE = '卷头没认出姓名栏，已按惯例遮住最上面一条，最上面的题可能读不到'
+export function topFallbackMask(split: number | null): Array<{ x: number; y: number; w: number; h: number }> {
+  return [{ x: 0, y: 0, w: split == null ? 1 : Math.min(1, split + 0.01), h: FALLBACK_TOP }]
+}
+
+/** 读图并发数：照 AI 设置的 concurrency，最少 4、最多 8 */
+export const readConcurrency = (c: number): number => Math.max(4, Math.min(8, Number.isFinite(c) ? Math.floor(c) : 4))
+
+/** 批量上传失败原因：全部列出来，最多 5 条 */
+export function summarizeErrors(errors: string[]): string {
+  const shown = errors.slice(0, 5).join('；')
+  return errors.length > 5 ? `${shown}；……还有 ${errors.length - 5} 份也失败了` : shown
 }

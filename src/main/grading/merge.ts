@@ -63,11 +63,15 @@ export function normSec(raw: string): string {
   return s.toLowerCase()
 }
 
-/** 小题号归一："(4)" / "4." / "４" → "4"；没有数字就原样去标点小写 */
+/** 小题号归一："(4)" / "4." / "４" → "4"；"12(1)" → "12(1)"（括号里的子题号保留，12(1) 和 12(2) 是两道题）；没有数字就原样去标点小写 */
 export function normNo(raw: string): string {
   const s = String(raw ?? '').normalize('NFKC').trim()
   const m = /\d+/.exec(s)
-  if (m) return String(Number(m[0]))
+  if (m) {
+    const main = String(Number(m[0]))
+    const sub = /^\s*[(（]\s*([0-9]+|[A-Za-z])\s*[)）]/.exec(s.slice((m.index ?? 0) + m[0].length))
+    return sub ? `${main}(${sub[1].toLowerCase()})` : main
+  }
   return s.replace(/[\s.、,，:：()（）]/g, '').toLowerCase()
 }
 
@@ -124,18 +128,23 @@ export function mergeItems(raw: RawItem[]): MergedItem[] {
   }
 
   const out: MergedItem[] = []
+  // 只合并来自不同横条的读法：同一条里相邻的题（12(1) 和 12(2)、没有题号的连续小题）本来就是不同的题
+  const stripKey = (i: RawItem): string => `${i.photo}/${i.page}/${i.col}/${i.stripY[0]}`
+  const srcs = new Map<MergedItem, Set<string>>()
   for (const it of items) {
     const sec = secOf.get(it)!
     const no = normNo(it.no)
     const dup = out.find(o => {
       if (o.photo !== it.photo || o.page !== it.page || o.col !== it.col) return false
       if (secOf.get(o) !== sec || normNo(o.no) !== no) return false
+      if (srcs.get(o)!.has(stripKey(it))) return false
       // 同一道题在两条里的位置相差不会超过一条的重叠范围；差太远是别的大题里的同号题
       if (o.absY !== null && it.absY !== null && Math.abs(o.absY - it.absY) > 0.12) return false
       return true
     })
-    if (!dup) { out.push(it); continue }
+    if (!dup) { out.push(it); srcs.set(it, new Set([stripKey(it)])); continue }
     secOf.set(dup, sec)
+    srcs.get(dup)!.add(stripKey(it))
     if (consistent(dup, it)) {
       dup.doubleRead = true
       if (dup.absY !== null && it.absY !== null) dup.absY = (dup.absY + it.absY) / 2
@@ -148,6 +157,7 @@ export function mergeItems(raw: RawItem[]): MergedItem[] {
       const idx = out.indexOf(dup)
       const merged: MergedItem = { ...keep, absY: dup.absY !== null && it.absY !== null ? (dup.absY + it.absY) / 2 : (dup.absY ?? it.absY), doubleRead: false, conflict: true }
       secOf.set(merged, sec)
+      srcs.set(merged, srcs.get(dup)!)
       out[idx] = merged
     }
   }

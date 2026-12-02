@@ -8,7 +8,8 @@ import { getDb } from '../db'
 import { notifyDataChanged } from '../events'
 import { isPathAllowed } from '../allowedPaths'
 import { getMainWindow } from '../window'
-import type { CourseHit, GradeItem, GradeResult, OverviewResult } from '../../shared/grading'
+import { isValidYmd } from '../../shared/grading'
+import type { CourseHit, GradeItem, GradeResult, GradeReviewResult, OverviewResult } from '../../shared/grading'
 import {
   getItem, getPaper, getResult, getStudent, kpInfoMap, kpRowsAll, kpRowsOfStudent, listPapers, listStudents, removeStudent, saveStudent, setHumanVerdict, updatePaperFields
 } from '../grading/store'
@@ -20,7 +21,7 @@ import { exportParentDocx, exportParentPng, exportRenewalDocx } from '../grading
 
 const Id = z.string().min(1).max(64)
 const Verdict = z.enum(['right', 'wrong', 'half', 'unknown'])
-const Date10 = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const Date10 = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidYmd, '日期不存在')
 
 const StudentSchema = z.object({
   id: Id.optional(), code: z.string().max(30).optional(), name: z.string().max(40).optional(),
@@ -112,26 +113,30 @@ export function registerGradingIpc(): void {
   ipcMain.handle('grading:result', async (_e, rawId: unknown): Promise<GradeResult> => getResult(Id.parse(rawId)))
 
   /** 老师点完「看一眼」：定下对错，重算统计，只重写总结 / 话术 / 薄弱知识点，不重新读图 */
-  ipcMain.handle('grading:review', async (_e, raw: unknown): Promise<GradeResult> => {
+  ipcMain.handle('grading:review', async (_e, raw: unknown): Promise<GradeReviewResult> => {
     const reqs = ReviewSchema.parse(raw)
     const paperIds = new Set<string>()
     for (const r of reqs) {
       const it = getItem(r.itemId)
       if (!it) throw new Error('有一道题找不到了，请刷新后再试')
       if (isGradingActive(it.paperId)) throw new Error('这份卷子还在处理中，处理完再看一眼')
+      const p = getPaper(it.paperId)
+      if (!p || (p.status !== 'review' && p.status !== 'done')) throw new Error('这份卷子还没处理完（或处理失败了），现在不能看一眼')
       paperIds.add(it.paperId)
     }
     for (const r of reqs) setHumanVerdict(r.itemId, r.verdict)
     notifyDataChanged('grading')
+    let textsUpdated = true
     for (const pid of paperIds) {
       try { await refreshPaperTexts(pid, new AbortController().signal) } catch (e) {
-        // 文字没重写成功不影响老师点的结果：对错已经保存，状态照常更新
+        // 文字没重写成功不影响老师点的结果：对错已经保存，状态照常更新，界面提示「话术没来得及更新」
+        textsUpdated = false
         console.warn(`[grading] 重写总结失败: ${(e as Error).message}`)
         finishStatus(pid)
       }
     }
     notifyDataChanged('grading')
-    return getResult([...paperIds][0])
+    return { ...getResult([...paperIds][0]), textsUpdated }
   })
 
   ipcMain.handle('grading:paperUpdate', async (_e, rawId: unknown, rawPatch: unknown) => {
@@ -147,8 +152,9 @@ export function registerGradingIpc(): void {
     return true
   })
 
-  ipcMain.handle('grading:retry', async (_e, rawId: unknown) => {
-    retryGrading(Id.parse(rawId))
+  ipcMain.handle('grading:retry', async (_e, rawId: unknown, rawOpts?: unknown) => {
+    const opts = z.object({ reread: z.boolean().optional() }).parse(rawOpts ?? {})
+    retryGrading(Id.parse(rawId), opts)
     return true
   })
 

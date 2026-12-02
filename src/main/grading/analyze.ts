@@ -4,7 +4,7 @@
  * 发给 AI 的只有学员代号和卷面文字；真名既不在输入里，ctx.names 里给了的名字还会被抹掉。
  * 为了单测不联网、不依赖 electron，所有外部依赖（模型、提示词、知识点树、课程）都在 AnalyzeDeps 里，默认用真实的，测试传假的。
  */
-import type { ZodType } from 'zod'
+import type { ZodType, z } from 'zod'
 import type { CourseHit, GradeItem, GradeResult } from '../../shared/grading.ts'
 import { subjectName } from '../../shared/subject.ts'
 import { extractJson, formatZodError } from '../parse/schema.ts'
@@ -158,21 +158,51 @@ async function writeTexts(input: AnalyzeInput, items: GradeItem[], weakKps: Grad
 }
 
 /**
- * 老师改了对错之后：只重算 weakKps，并用一次很短的文字调用重写家长话术和总结。
- * 做法：不动已有的讲解和练习（签名只返回这三样）；新增的错题没有讲解、对应的知识点没有练习，要补就让用户点「重新分析」（会重跑 analyzePaper）。
+ * 老师改了对错之后：重算 weakKps，重写家长话术和总结；
+ * 「新变成错、还没有讲解」的题补一次讲解（失败用保底句），对应知识点没有举一反三的也补上（只补缺的，已有的不动）。
  * 知识点沿用 prev.items（input.items 里已有就用 input 的）。
  */
-export async function refreshTexts(input: AnalyzeInput, prev: AnalyzeOutput, ctx: { signal: AbortSignal; names?: string[] }, depsIn?: AnalyzeDeps): Promise<Pick<AnalyzeOutput, 'weakKps' | 'parentMessage' | 'summary'>> {
+export async function refreshTexts(input: AnalyzeInput, prev: AnalyzeOutput, ctx: { signal: AbortSignal; names?: string[] }, depsIn?: AnalyzeDeps): Promise<Pick<AnalyzeOutput, 'weakKps' | 'parentMessage' | 'summary' | 'practice'> & { explains: Array<{ id: number; explain: string }> }> {
   const deps = depsIn ?? await realDeps()
   const old = new Map(prev.items.map(i => [i.id, i]))
-  const items = input.items.map(it => { const p = old.get(it.id); return it.kpMain || !p ? it : { ...it, kpMain: p.kpMain, kpSecondary: p.kpSecondary, qtype: p.qtype } })
+  const items = input.items.map(it => { const p = old.get(it.id); if (!p) return it; const e = it.explain.trim() ? it.explain : p.explain; return it.kpMain ? { ...it, explain: e } : { ...it, kpMain: p.kpMain, kpSecondary: p.kpSecondary, qtype: p.qtype, explain: e } })
   const codes = [...new Set(items.flatMap(i => [i.kpMain, ...i.kpSecondary]).filter(Boolean))]
   const kpInfo = deps.kpInfo(codes)
   const wrong = items.filter(i => isWrongVerdict(i.verdict))
   const weakKps = buildWeakKps(items, kpInfo, deps.courseHits([...new Set(wrong.map(i => i.kpMain).filter(Boolean))], input.subject))
-  if (!items.some(i => i.verdict === 'right' || isWrongVerdict(i.verdict))) return { weakKps, ...templateTexts(input.studentCode, items, weakKps) }
+  if (!items.some(i => i.verdict === 'right' || isWrongVerdict(i.verdict))) return { weakKps, practice: prev.practice, explains: [], ...templateTexts(input.studentCode, items, weakKps) }
+
+  // 补讲解 + 补练习
+  const names = ctx.names ?? []
+  const need = wrong.filter(i => !i.explain.trim()).slice(0, EXPLAIN_BATCH)
+  const havePractice = new Set(prev.practice.map(p => p.kp))
+  const needKps = weakKps.slice(0, PRACTICE_KP_MAX).filter(w => !havePractice.has(w.kp))
+  const explains: Array<{ id: number; explain: string }> = []
+  let practice = prev.practice
+  if (need.length || needKps.length) {
+    let out: z.infer<typeof ExplainOutSchema> | null = null
+    if (need.length) {
+      try {
+        const msgs = build(deps, 'p8_grade_explain', input.subject, {
+          ...tplVars(input), TOTALS: totalsText(items), GOOD_KPS: goodKps(items, kpInfo),
+          WRONG_ITEMS: wrongLines(need, kpInfo, input.studentCode, names), PRACTICE_KPS: practiceKpLines(needKps),
+          COURSES: coursesText(weakKps), PART_NOTE: '这次只给你几道刚被老师改成“错”的题写讲解，practice 照常给要出练习的知识点写（没有就写 []），parentMessage 和 summary 写空字符串 ""。'
+        })
+        out = await callJson(deps, 'grade-explain', msgs, ExplainOutSchema, { paperId: input.paperId, signal: ctx.signal })
+      } catch (e) { if (ctx.signal.aborted) throw e }
+    }
+    const got = new Map<number, string>()
+    if (out) for (const e of out.explain) if (e.text.trim() && !got.has(e.id)) got.set(e.id, e.text)
+    const clean = (t: string, n: number): string => clipText(stripCodes(t, kpInfo), n)
+    for (const i of need) explains.push({ id: i.id, explain: clean(got.get(i.id) ?? fallbackExplain(i), 120) })
+    if (out && needKps.length) {
+      const extra = cleanPractice(out.practice, new Set(needKps.map(w => w.kp)), items.map(i => i.stem))
+        .map(p => ({ ...p, questions: p.questions.map(q => ({ ...q, q: stripCodes(q.q, kpInfo), why: stripCodes(q.why, kpInfo) })) }))
+      practice = [...prev.practice, ...extra]
+    }
+  }
   const t = await writeTexts(input, items, weakKps, kpInfo, deps, ctx)
-  return { weakKps, ...t }
+  return { weakKps, practice, explains, ...t }
 }
 
 // ───────── 真实依赖（用到才加载：electron、数据库、提示词资源） ─────────

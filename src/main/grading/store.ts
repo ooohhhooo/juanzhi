@@ -7,7 +7,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { getDb, getDataDir } from '../db'
 import type { CourseHit, GradeItem, GradePaper, GradePaperStatus, GradeResult, Student, Verdict } from '../../shared/grading'
-import { SMALL_PAGE_SIDE } from '../../shared/grading'
+import { SMALL_PAGE_SIDE, inferRightAnswer, isValidYmd } from '../../shared/grading'
 import { countItems, nameForDisplay, nextStudentCode } from './student-code'
 import { buildCourseMap } from './course-hit'
 
@@ -92,10 +92,16 @@ function paperOf(r: any, items?: Array<Pick<GradeItem, 'verdict' | 'source'>>): 
 export function createPaper(o: { studentId: string; subject?: string; title?: string; examDate?: string; photoCount: number }): string {
   const st = getStudent(o.studentId)
   if (!st) throw new Error('找不到这个学员')
+  if (o.examDate && !isValidYmd(o.examDate)) throw new Error('考试日期格式不对，应该是 2026-12-02 这样')
   const id = crypto.randomUUID()
   getDb().prepare(`INSERT INTO grade_papers (id, student_id, subject, title, exam_date, grade, status, status_text, photo_count) VALUES (?, ?, ?, ?, ?, ?, 'queued', '排队中', ?)`)
     .run(id, o.studentId, o.subject || 'english', (o.title ?? '').trim(), o.examDate || today(), st.grade, o.photoCount)
   return id
+}
+
+/** 处理时留下的一句话提示（pipeline 写的 notice.txt）；没有为 undefined */
+function readNotice(paperId: string): string | undefined {
+  try { return fs.readFileSync(path.join(gradingDir(paperId), 'notice.txt'), 'utf8').trim() || undefined } catch { return undefined }
 }
 
 export function getPaperRow(id: string): any | null {
@@ -130,7 +136,7 @@ export function updatePaperFields(id: string, patch: { title?: string; examDate?
   const add = (col: string, v: unknown) => { sets.push(`${col} = ?`); vals.push(v) }
   if (patch.title !== undefined) add('title', patch.title.trim().slice(0, 80))
   if (patch.examDate !== undefined) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(patch.examDate)) throw new Error('考试日期格式不对，应该是 2026-12-02 这样')
+    if (!isValidYmd(patch.examDate)) throw new Error('考试日期格式不对，应该是 2026-12-02 这样')
     add('exam_date', patch.examDate)
   }
   if (patch.grade !== undefined) add('grade', patch.grade)
@@ -155,12 +161,15 @@ const itemOf = (r: any): GradeItem => {
   try { const b = r.box_json ? JSON.parse(r.box_json) : null; if (Array.isArray(b) && b.length === 4) box = b as GradeItem['box'] } catch { /* 坏数据当没有位置 */ }
   let sec: string[] = []
   try { const s = JSON.parse(r.kp_secondary_json || '[]'); if (Array.isArray(s)) sec = s.map(String) } catch { /* 同上 */ }
-  return {
+  const it: GradeItem = {
     id: r.id, paperId: r.paper_id, photo: r.photo, page: r.page, sec: r.sec, no: r.no, stem: r.stem, isListening: !!r.is_listening,
     teacherMark: r.teacher_mark, teacherEvidence: r.teacher_evidence, studentAnswer: r.student_answer, aiAnswer: r.ai_answer, aiSure: !!r.ai_sure,
     verdict: r.verdict, source: r.source, reviewReason: r.review_reason ?? null, box, kpMain: r.kp_main, kpSecondary: sec, qtype: r.qtype,
     score: r.score ?? null, explain: r.explain, doubleRead: !!r.double_read
   }
+  const ra = inferRightAnswer(it)
+  if (ra) it.rightAnswer = ra
+  return it
 }
 
 export function loadItems(paperId: string): GradeItem[] {
@@ -194,6 +203,12 @@ export function applyItemAnalysis(rows: Array<{ id: number; kpMain: string; kpSe
   for (const r of rows) upd.run(r.kpMain, JSON.stringify(r.kpSecondary ?? []), r.qtype, r.explain, r.id)
 }
 
+/** 只补讲解（老师把题改成错之后补写的） */
+export function setItemExplains(rows: Array<{ id: number; explain: string }>): void {
+  const upd = getDb().prepare('UPDATE grade_items SET explain = ? WHERE id = ?')
+  for (const r of rows) upd.run(r.explain, r.id)
+}
+
 /** 老师点的结果：定下对错，来源记「老师」 */
 export function setHumanVerdict(itemId: number, verdict: Verdict): void {
   getDb().prepare("UPDATE grade_items SET verdict = ?, source = 'human', review_reason = NULL WHERE id = ?").run(verdict, itemId)
@@ -220,6 +235,10 @@ export function saveAnalysis(paperId: string, a: StoredAnalysis): void {
   getDb().prepare("UPDATE grade_papers SET analysis_json = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(JSON.stringify(a), paperId)
 }
 
+export function clearAnalysis(paperId: string): void {
+  getDb().prepare("UPDATE grade_papers SET analysis_json = NULL, updated_at = datetime('now','localtime') WHERE id = ?").run(paperId)
+}
+
 /** 结果页一次取全。话术和总结里的代号在这里换成真名（只用于显示） */
 export function getResult(paperId: string): GradeResult {
   const paper = getPaper(paperId)
@@ -231,7 +250,7 @@ export function getResult(paperId: string): GradeResult {
   const swap = (t: string) => nameForDisplay(t, student.code, student.name)
   let courseMap: GradeResult['courseMap'] = []
   try { courseMap = buildCourseMap(getDb(), items, paper.subject) } catch (e) { console.warn(`[grading] 课程对标失败: ${(e as Error).message}`) }
-  return { paper, student, items, weakKps: a?.weakKps ?? [], practice: a?.practice ?? [], parentMessage: swap(a?.parentMessage ?? ''), summary: swap(a?.summary ?? ''), courseMap }
+  return { paper, student, items, weakKps: a?.weakKps ?? [], practice: a?.practice ?? [], parentMessage: swap(a?.parentMessage ?? ''), summary: swap(a?.summary ?? ''), courseMap, notice: readNotice(paperId) }
 }
 
 // ───────────────────────── 知识点状态 / 总览用的行 ─────────────────────────
@@ -242,8 +261,10 @@ export function kpRowsOfStudent(studentId: string): Array<{ paperId: string; exa
 }
 
 export function kpRowsAll(studentIds: string[] | undefined, from: string, to: string): Array<{ studentId: string; paperId: string; examDate: string; kp: string; verdict: Verdict }> {
-  const rows = getDb().prepare(`SELECT p.student_id AS studentId, p.id AS paperId, p.exam_date AS examDate, i.kp_main AS kp, i.verdict AS verdict FROM grade_items i JOIN grade_papers p ON p.id = i.paper_id
-    WHERE i.kp_main <> '' AND p.status IN ('review', 'done') AND p.exam_date >= ? AND p.exam_date <= ?`).all(from, to) as any[]
+  // 卷子数、学员数不能依赖题目有知识点：没标出知识点的题、一道题都没有的卷子也留一行（kp 为空，computeOverview 里只算卷子数、不算知识点）
+  const rows = getDb().prepare(`SELECT p.student_id AS studentId, p.id AS paperId, p.exam_date AS examDate, COALESCE(i.kp_main, '') AS kp, COALESCE(i.verdict, 'unknown') AS verdict
+    FROM grade_papers p LEFT JOIN grade_items i ON i.paper_id = p.id
+    WHERE p.status IN ('review', 'done') AND p.exam_date >= ? AND p.exam_date <= ?`).all(from, to) as any[]
   const set = studentIds && studentIds.length ? new Set(studentIds) : null
   return set ? rows.filter(r => set.has(r.studentId)) : rows
 }

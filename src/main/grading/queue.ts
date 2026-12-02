@@ -10,9 +10,10 @@ import { notifyDataChanged, sendProgress } from '../events'
 import { isPathAllowed } from '../allowedPaths'
 import { refreshPower, registerBusySource } from '../power'
 import { log, shortId } from '../log'
-import type { GradeBatchReq, GradeUploadReq } from '../../shared/grading'
+import type { GradeBatchReq, GradeRetryOpts, GradeUploadReq } from '../../shared/grading'
+import { summarizeErrors } from './strips'
 import { GradeCancelled, GradeError, runGradePaper } from './pipeline'
-import { createPaper, getPaperRow, gradingDir, removePaper, rmPaperFiles, saveStudent, setPaperStatus } from './store'
+import { clearAnalysis, createPaper, getPaperRow, getStudent, gradingDir, removePaper, removeStudent, replaceItems, rmPaperFiles, saveStudent, setPaperStatus } from './store'
 
 const PHOTO_EXT = ['.jpg', '.jpeg', '.png', '.heic', '.webp']
 const MAX_PHOTOS = 6
@@ -75,7 +76,13 @@ export function enqueueGrading(paperId: string): void {
 /** 取消：排队中的直接移出，正在跑的中止。返回有没有找到 */
 export function cancelGrading(paperId: string): boolean {
   const i = waiting.indexOf(paperId)
-  if (i >= 0) { waiting.splice(i, 1); return true }
+  if (i >= 0) {
+    waiting.splice(i, 1)
+    // 没跑就被移出队列：状态不能还停在「排队中」，写成失败 + 白话原因，老师可以点重试
+    if (getPaperRow(paperId)) setPaperStatus(paperId, 'failed', '已取消，可以点「重试」重新处理')
+    notifyDataChanged('grading')
+    return true
+  }
   if (current?.id === paperId) { current.abort.abort(); return true }
   return false
 }
@@ -88,9 +95,15 @@ export function removeGradingPaper(paperId: string): void {
 }
 
 /** 重试 / 重新分析：处理中的不能重来 */
-export function retryGrading(paperId: string): void {
+export function retryGrading(paperId: string, opts: GradeRetryOpts = {}): void {
   if (!getPaperRow(paperId)) throw new Error('找不到这份卷子')
   if (isGradingActive(paperId)) throw new Error('这份卷子正在处理中')
+  // 重新读照片：清掉读出的题（含老师点过的对错）、分析结果和上次每组的读图结果，整份重来
+  if (opts.reread) {
+    replaceItems(paperId, [])
+    clearAnalysis(paperId)
+    try { fs.rmSync(path.join(gradingDir(paperId), 'reads'), { recursive: true, force: true }) } catch { /* 没有就算了 */ }
+  }
   enqueueGrading(paperId)
 }
 
@@ -145,19 +158,23 @@ export async function uploadGradeBatch(req: GradeBatchReq): Promise<{ paperIds: 
   const paperIds: string[] = []
   const errors: string[] = []
   for (const [k, g] of req.groups.entries()) {
+    let createdStudent: string | null = null
     try {
       let studentId = g.studentId
       if (!studentId) {
         const name = (g.newStudentName ?? '').trim()
         if (!name) throw new Error('没有选学员，也没有填新学员的名字')
         studentId = saveStudent({ name }).id
+        createdStudent = studentId
       }
       paperIds.push(await uploadGradePaper({ studentId, photos: g.photos, title: g.title, examDate: g.examDate, subject: req.subject }))
     } catch (e) {
       errors.push(`第 ${k + 1} 份：${(e as Error).message}`)
+      // 这次刚建的新学员，上传没成功、名下没有卷子：删掉，免得留下一个空学员
+      if (createdStudent) { const st = getStudent(createdStudent); if (st && st.paperCount === 0) removeStudent(createdStudent); notifyDataChanged('students') }
     }
   }
-  if (!paperIds.length) throw new Error(errors.join('；') || '上传失败')
+  if (!paperIds.length) throw new Error(summarizeErrors(errors) || '上传失败')
   return { paperIds, errors }
 }
 

@@ -23,7 +23,7 @@ export function itemLabel(it: GradeItem, idx: number): string {
   return no ? `${sec ? `${sec} · ` : ''}第 ${no} 题` : `第 ${idx + 1} 道`
 }
 const answerOf = (it: GradeItem): string => {
-  const a = oneLine(it.aiAnswer)
+  const a = oneLine(it.rightAnswer || it.aiAnswer)
   return !a || a === '?' || a === '？' || a === '听力' ? '（请老师对照卷子确认）' : a
 }
 const mineOf = (it: GradeItem): string => (oneLine(it.studentAnswer) && oneLine(it.studentAnswer) !== '?' ? oneLine(it.studentAnswer) : '（看不清）')

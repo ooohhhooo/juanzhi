@@ -191,14 +191,29 @@ const explainAnswer = {
   // 老师把第 3 题（对）改成错，第 2 题（错）改成对
   const inp = base()
   inp.items = inp.items.map(i => (i.id === 3 ? { ...i, verdict: 'wrong', source: 'human' } : i.id === 2 ? { ...i, verdict: 'right', source: 'human' } : i))
-  const deps = fakeDeps({ 'grade-text': [{ parentMessage: '学员A001这次有一处要加强，我们课程可以帮忙。', summary: '错 2 题。' }] })
+  const newExplain = { explain: [{ id: 3, text: '这题考读细节，要回到原文找依据。' }], practice: [{ kp: 'RD.DET', questions: [{ q: 'Read and choose: Tom has a ____.', options: ['dog', 'cat'], answer: 'dog', why: '原文说 dog。' }] }], parentMessage: '', summary: '' }
+  const deps = fakeDeps({ 'grade-explain': [newExplain], 'grade-text': [{ parentMessage: '学员A001这次有一处要加强，我们课程可以帮忙。', summary: '错 2 题。' }] })
   const r = await refreshTexts(inp, prev, { signal: new AbortController().signal }, deps)
-  assert.deepEqual(deps.calls.map(c => c.kind), ['grade-text'])
+  // 第 3 题是新变成错的、没有讲解：补一次讲解（只发这一道题）和它知识点的练习；然后重写话术
+  assert.deepEqual(deps.calls.map(c => c.kind), ['grade-explain', 'grade-text'])
+  const wrongTable = deps.calls[0].messages[1].content
+  assert.ok(wrongTable.includes('Look at the cat.') && !wrongTable.includes('She ____ to school'), '只发新变成错的题')
+  assert.deepEqual(r.explains, [{ id: 3, explain: '这题考读细节，要回到原文找依据。' }])
+  assert.ok(r.practice.some(p => p.kp === 'RD.DET' && p.questions.length === 1), '新错的知识点补上练习')
+  assert.ok(r.practice.some(p => p.kp === 'GR.PRES3'), '已有的练习保留')
   assert.deepEqual(r.weakKps.map(w => [w.kp, w.wrongItems]).sort(), [['GR.PRES3', [1]], ['RD.DET', [3]]])
   assert.equal(r.parentMessage, '学员A001这次有一处要加强，我们课程可以帮忙。')
   assert.equal(r.summary, '错 2 题。')
   assert.ok(!JSON.stringify(deps.calls[0].messages).includes('王小明'))
-  assert.deepEqual(Object.keys(r).sort(), ['parentMessage', 'summary', 'weakKps'])
+  // 补讲解调不通：用保底句，整体不失败
+  const depsBad = fakeDeps({ 'grade-explain': [new Error('网络断了'), new Error('网络断了')], 'grade-text': [{ parentMessage: '学员A001这次有一处要加强。', summary: '错 2 题。' }] })
+  const rb = await refreshTexts(inp, prev, { signal: new AbortController().signal }, depsBad)
+  assert.equal(rb.explains.length, 1); assert.ok(rb.explains[0].explain.includes('孩子写的是「B」'))
+  // 没有新变成错的题：不调讲解
+  const inp2 = base(); inp2.items = inp2.items.map(i => (i.id === 2 ? { ...i, verdict: 'right', source: 'human' } : i))
+  const depsNo = fakeDeps({ 'grade-text': [{ parentMessage: '学员A001这次有一处要加强。', summary: '错 1 题。' }] })
+  const rn = await refreshTexts(inp2, prev, { signal: new AbortController().signal }, depsNo)
+  assert.deepEqual(depsNo.calls.map(c => c.kind), ['grade-text']); assert.deepEqual(rn.explains, [])
   // 全部改成待定：不调模型
   const none = fakeDeps({})
   const r2 = await refreshTexts({ ...inp, items: inp.items.map(i => ({ ...i, verdict: 'unknown' })) }, prev, { signal: new AbortController().signal }, none)
