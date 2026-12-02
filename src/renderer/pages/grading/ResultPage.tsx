@@ -49,7 +49,7 @@ export default function ResultPage() {
     setBusyOp(fmt)
     try {
       const x = await grading.exportParent(pid, fmt)
-      if (x.ok) message.success(x.file ? `已保存：${x.file}` : '已导出')
+      if (x.saved) message.success(x.path ? `已保存：${x.path}` : '已导出')
     } catch (e) { message.error(plainErr(e)) } finally { setBusyOp('') }
   }
   const doRetry = () => modal.confirm({

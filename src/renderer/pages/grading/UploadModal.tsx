@@ -171,8 +171,9 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
           const id = await ensureStudent(g[0].who, cache)
           req.push({ studentId: id, photos: g.map(p => p.path), title: title.trim() || undefined, examDate: date || undefined })
         }
-        await grading.uploadBatch({ groups: req })
-        message.success(`已加入分析：${req.length} 份卷子，可以接着做别的`)
+        const res = await grading.uploadBatch({ groups: req })
+        if (res.errors?.length) message.warning(`已加入分析 ${res.paperIds.length} 份，有 ${res.errors.length} 份没加进去：${res.errors[0]}`, 6)
+        else message.success(`已加入分析：${req.length} 份卷子，可以接着做别的`)
       }
       void refresh()
       onClose()

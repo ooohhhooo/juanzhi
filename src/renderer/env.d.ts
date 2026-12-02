@@ -552,7 +552,7 @@ interface ElectronAPI {
     studentSave(s: Partial<import('../shared/grading').Student> & { name?: string; code?: string }): Promise<import('../shared/grading').Student>
     studentRemove(id: string): Promise<boolean>
     upload(req: import('../shared/grading').GradeUploadReq): Promise<{ paperId: string }>
-    uploadBatch(req: import('../shared/grading').GradeBatchReq): Promise<{ paperIds: string[] }>
+    uploadBatch(req: import('../shared/grading').GradeBatchReq): Promise<{ paperIds: string[]; errors: string[] }>
     nameHint(photoPath: string): Promise<{ nameHint: string }>
     papers(studentId?: string): Promise<import('../shared/grading').GradePaper[]>
     result(paperId: string): Promise<import('../shared/grading').GradeResult>
@@ -561,10 +561,10 @@ interface ElectronAPI {
     paperRemove(id: string): Promise<boolean>
     retry(id: string): Promise<boolean>
     kpStates(studentId: string): Promise<import('../shared/grading').StudentKpState[]>
-    pageImage(paperId: string, photo: number, page: number): Promise<string>
+    pageImage(paperId: string, photo: number, page: number): Promise<string | null>
     crop(itemId: number): Promise<string>
-    exportParent(paperId: string, format: 'docx' | 'png'): Promise<{ ok: boolean; file?: string }>
-    renewalReport(studentId: string): Promise<{ ok: boolean; file?: string }>
+    exportParent(paperId: string, format: 'docx' | 'png'): Promise<{ saved: boolean; path?: string }>
+    renewalReport(studentId: string): Promise<{ saved: boolean; path?: string }>
     overview(req: import('../shared/grading').OverviewReq): Promise<import('../shared/grading').OverviewResult>
   }
 }

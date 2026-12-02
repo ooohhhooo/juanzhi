@@ -29,14 +29,14 @@ const mkItem = (id: number, no: string, v: GradeItem['verdict'], src: GradeItem[
   kpMain: 'GR01', kpSecondary: [], qtype: '选择', score: 2, explain: v === 'wrong' ? '主语 she 是一个人，动词后面要加 s：She goes to school. 就像 He likes apples.' : '', doubleRead: false
 })
 const items: GradeItem[] = [
-  mkItem(1, '1', 'right', 'both', null, [0.08, 0.1, 0.8, 0.08]),
-  mkItem(2, '2', 'wrong', 'both', null, [0.08, 0.2, 0.8, 0.08]),
-  mkItem(3, '3', 'right', 'mark', null, [0.08, 0.3, 0.8, 0.08]),
-  mkItem(4, '1', 'unknown', 'pending', 'conflict', [0.08, 0.42, 0.8, 0.08]),
-  mkItem(5, '2', 'wrong', 'both', null, [0.08, 0.54, 0.8, 0.08]),
-  mkItem(6, '3', 'unknown', 'pending', 'mark_unclear', [0.08, 0.66, 0.8, 0.08]),
-  mkItem(7, '4', 'unknown', 'pending', 'photo_small', [0.08, 0.2, 0.8, 0.08]),
-  mkItem(8, '5', 'right', 'both', null, [0.08, 0.32, 0.8, 0.08])
+  mkItem(1, '1', 'right', 'both', null, [0.08, 0.1, 0.88, 0.18]),
+  mkItem(2, '2', 'wrong', 'both', null, [0.08, 0.2, 0.88, 0.28]),
+  mkItem(3, '3', 'right', 'mark', null, [0.08, 0.3, 0.88, 0.38]),
+  mkItem(4, '1', 'unknown', 'pending', 'conflict', [0.08, 0.42, 0.88, 0.5]),
+  mkItem(5, '2', 'wrong', 'both', null, [0.08, 0.54, 0.88, 0.62]),
+  mkItem(6, '3', 'unknown', 'pending', 'mark_unclear', [0.08, 0.66, 0.88, 0.74]),
+  mkItem(7, '4', 'unknown', 'pending', 'photo_small', [0.08, 0.2, 0.88, 0.28]),
+  mkItem(8, '5', 'right', 'both', null, [0.08, 0.32, 0.88, 0.4])
 ]
 const kpHit = [course('第 12 课', '一般现在时：第三人称单数')]
 
@@ -77,7 +77,7 @@ export const mockGrading: G = {
     papers.unshift(mkPaper(id, req.studentId, req.title || '新卷子', req.examDate || '2026-12-02', 'preparing', cnt(0, 0, 0), null))
     return { paperId: id }
   },
-  uploadBatch: async req => ({ paperIds: await Promise.all(req.groups.map(async g => (await mockGrading.upload({ studentId: g.studentId ?? 's1', photos: g.photos, title: g.title, examDate: g.examDate })).paperId)) }),
+  uploadBatch: async req => ({ paperIds: await Promise.all(req.groups.map(async g => (await mockGrading.upload({ studentId: g.studentId ?? 's1', photos: g.photos, title: g.title, examDate: g.examDate })).paperId)), errors: [] }),
   nameHint: async p => ({ nameHint: /小宇/.test(p) ? '小宇' : /new/.test(p) ? '王小明' : '' }),
   papers: async sid => papers.filter(p => !sid || p.studentId === sid),
   result: async pid => resultOf(pid),
@@ -92,8 +92,8 @@ export const mockGrading: G = {
   ],
   pageImage: async (_p, photo, page) => pageSvg(photo * 2 + page),
   crop: async id => tiny(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="70"><rect width="480" height="70" fill="#fff" stroke="#ccc"/><text x="14" y="30" font-size="18" fill="#333">${id}. She ___ to school every day.</text><text x="14" y="56" font-size="18" fill="#c33">my answer: go</text></svg>`),
-  exportParent: async () => ({ ok: true, file: '/tmp/家长版.docx' }),
-  renewalReport: async () => ({ ok: true, file: '/tmp/续报报告.docx' }),
+  exportParent: async () => ({ saved: true, path: '/tmp/家长版.docx' }),
+  renewalReport: async () => ({ saved: true, path: '/tmp/续报报告.docx' }),
   overview: async (req): Promise<OverviewResult> => ({
     studentCount: req.studentIds?.length || 3, paperCount: 7, from: req.from ?? '2026-09-03', to: req.to ?? '2026-12-02',
     kps: [

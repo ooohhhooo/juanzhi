@@ -78,10 +78,11 @@ export function itemLabel(it: Pick<GradeItem, 'sec' | 'no'>): string {
 /** 框的位置：约定 [x, y, 宽, 高]（0–1）；如果读出来明显是 [x1, y1, x2, y2]（右下角超出画面）就换算 */
 export function normBox(b: GradeItem['box']): { x: number; y: number; w: number; h: number } | null {
   if (!b) return null
-  let [x, y, w, h] = b
-  if ((x + w > 1.02 || y + h > 1.02) && w > x && h > y) { w = w - x; h = h - y }
+  // 约定：[左, 上, 右, 下]，都是 0–1（见 shared/grading.ts）
+  const x = Math.max(0, b[0]), y = Math.max(0, b[1]), x2 = Math.min(1, b[2]), y2 = Math.min(1, b[3])
+  const w = x2 - x, h = y2 - y
   if (!(w > 0 && h > 0)) return null
-  return { x: Math.max(0, x), y: Math.max(0, y), w: Math.min(w, 1), h: Math.min(h, 1) }
+  return { x, y, w, h }
 }
 
 export function pct(n: number): string {

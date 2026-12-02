@@ -69,7 +69,7 @@ export default function StudentDetail() {
     setReporting(true)
     try {
       const x = await grading.renewalReport(s.id)
-      if (x.ok) message.success(x.file ? `续报报告已保存：${x.file}` : '续报报告已生成')
+      if (x.saved) message.success(x.path ? `续报报告已保存：${x.path}` : '续报报告已生成')
     } catch (e) { message.error(plainErr(e)) } finally { setReporting(false) }
   }
 

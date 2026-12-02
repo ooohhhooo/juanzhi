@@ -42,7 +42,7 @@ export interface GradeItem {
   verdict: Verdict
   source: VerdictSource
   reviewReason: ReviewReason | null
-  /** 这道题在拆页后页面图上的大致位置（0–1），截小图用；读不出位置时为 null */
+  /** 这道题在拆页后页面图上的大致位置：[左, 上, 右, 下]，都是 0–1；截小图、画框用；读不出位置时为 null */
   box: [number, number, number, number] | null
   kpMain: string
   kpSecondary: string[]
