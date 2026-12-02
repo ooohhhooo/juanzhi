@@ -46,7 +46,7 @@ import { afterTurn } from './skills/after-turn'
 import { adaptAgentTools } from './tools/bridge'
 import { allTools } from './all-tools'
 import { createRuntimeToolContext } from '../analysis/tools-runtime'
-import { initNames, noteArgs, noteDatasets, restoreDeep, restoreNames, sessionDatasetIds } from './names'
+import { initNames, initStudentNames, maskStudents, noteArgs, noteDatasets, restoreDeep, restoreNames, sessionDatasetIds } from './names'
 import { setOutputRestorer } from './outputs/export'
 import { getStore } from '../analysis/datasets/index'
 import type { ToolRegistry } from './registry'
@@ -85,6 +85,8 @@ export function allPlaybooks(): Playbook[] { return loadAllPlaybooks(getDataDir(
 /** 启动时接线：代号还原（界面显示、导出到本机、发往外部）要用到数据目录 */
 export function initAgent(): void {
   initNames(() => getDataDir())
+  // 批改卷学员的真名 ↔ 代号（students 表在 v18 才有；老库没有就当没有学员）
+  initStudentNames(() => { try { return getDb().prepare("SELECT code, name FROM students WHERE name <> ''").all() as Array<{ code: string; name: string }> } catch { return [] } })
   setOutputRestorer(restoreNames)
 }
 
@@ -329,7 +331,8 @@ async function execute(x: ExecArgs): Promise<void> {
   // 分支：上下文 = 从根到挂载点这条路径上的内容；兄弟分支的对话不进来，但查询记录 / 选择是整个会话共享的
   const anchor = x.branchFrom !== undefined ? prior.steps.find(s => s.seq === x.branchFrom) ?? null : leafOf(prior.steps, branchId)
   const path = anchor ? pathTo(prior.steps, anchor.seq) : []
-  const history: ChatMessage[] = historyMessages(path)
+  // 老师打的学员真名，发给 AI 前换成代号（界面上显示的还是原话）
+  const history: ChatMessage[] = historyMessages(path).map(m => (m.role === 'user' && typeof m.content === 'string' ? { ...m, content: maskStudents(m.content) } : m))
   const initialState = deriveState(prior.steps, path)
   let firstParent: number | null | undefined = x.branchFrom !== undefined ? x.branchFrom : undefined
   // 附件：界面只显示文件名，文字（attachText）跟问题一起发给 AI，追问时也随历史带上
@@ -382,7 +385,7 @@ async function execute(x: ExecArgs): Promise<void> {
   const { registry, dynamic } = buildRegistry()
   // 这个角色能用的工具：名单里的 +（只有自建的老角色文件）补上后来新增的查询 +（运营 / 辅导老师）外部连接的工具；见 role-tools.ts
   const toolNames = roleToolNames(role, dynamic)
-  const system = buildSystemPrompt({ subject: prior.session.subject, role, scene, playbooks, today: new Date().toLocaleDateString('zh-CN'), mode, orgContext: org.text, datasets: chosen, recent: listSessions(db, 9, prior.session.subject).filter(r => r.id !== sid && r.title).slice(0, 8).map(r => ({ title: scrubPII(r.title).replace(/\s+/g, ' ').slice(0, 40), date: String(r.updatedAt).slice(5, 10) })), laterTools: mode === 'plan' ? toolNames.filter(n => registry.get(n) && !registry.get(n)!.planSafe).map(n => ({ name: n, label: registry.get(n)!.label ?? n })) : undefined, pickedPlaybooks: (x.playbooks ?? []).filter(n => playbooks.some(p => p.name === n)).slice(0, 5), otherRoles: otherRolesHint(role, allRoles(), scene, dynamic) })
+  const system = buildSystemPrompt({ subject: prior.session.subject, role, scene, playbooks, today: new Date().toLocaleDateString('zh-CN'), mode, orgContext: org.text, datasets: chosen, recent: listSessions(db, 9, prior.session.subject).filter(r => r.id !== sid && r.title).slice(0, 8).map(r => ({ title: maskStudents(scrubPII(r.title)).replace(/\s+/g, ' ').slice(0, 40), date: String(r.updatedAt).slice(5, 10) })), laterTools: mode === 'plan' ? toolNames.filter(n => registry.get(n) && !registry.get(n)!.planSafe).map(n => ({ name: n, label: registry.get(n)!.label ?? n })) : undefined, pickedPlaybooks: (x.playbooks ?? []).filter(n => playbooks.some(p => p.name === n)).slice(0, 5), otherRoles: otherRolesHint(role, allRoles(), scene, dynamic) })
   const prices = getPriceMap()
   const lim = effectiveMaxTokens(cfg, model)
   const st = readSetting(SETTINGS_KEY) ?? {}
@@ -507,7 +510,7 @@ async function execute(x: ExecArgs): Promise<void> {
       sessionGrants: grants.of(sid),
       askUser: req => new Promise<string>(resolve => { run.asks.set(req.id, resolve) }),
       emit: onEvent, signal: run.ctl.signal, cite: makeCiteChecker(db)
-    }, { system, history, user: text + (x.attach?.block ?? '') })
+    }, { system, history, user: maskStudents(text + (x.attach?.block ?? '')) })
     updateSession(db, sid, { status: 'idle', dataRev: currentDataRev(db), addIn: result.tokensIn + subIn, addOut: result.tokensOut + subOut })
     afterTurn(sid)   // 记指纹和用户信号，判断要不要提示「存成 Skill」
     send({ sessionId: sid, type: 'done', status: result.stop, rounds: lastRounds || result.rounds, error: result.error ?? null })

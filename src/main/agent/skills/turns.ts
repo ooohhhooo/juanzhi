@@ -4,6 +4,7 @@
  */
 import { scrubPII } from '../../analysis/scrub.ts'
 import { INFRA_TOOLS } from './fingerprint.ts'
+import { maskStudents } from '../names.ts'
 
 export interface StepLite { seq: number; branchId: string; kind: string; payload: any }
 export interface CallLite { name: string; args: string; ok: boolean }
@@ -77,7 +78,8 @@ export interface Condensed {
   signal: string
 }
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
-const clean = (s: string) => scrubPII(String(s ?? '')).replace(/\s+/g, ' ').trim()
+// 老师提问里打的学员真名也换成代号（批改卷学员，见 names.ts）
+const clean = (s: string) => maskStudents(scrubPII(String(s ?? ''))).replace(/\s+/g, ' ').trim()
 
 /** 压成给 AI 看的一份样本：请求、工具顺序（参数摘要）、最终回答（截短）、用户给过的信号。全部过一遍去个人信息 */
 export function condense(s: SampleIn, n: number): Condensed {

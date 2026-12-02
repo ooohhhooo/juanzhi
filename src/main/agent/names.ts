@@ -54,17 +54,44 @@ export function sessionDatasetIds(sid: string): string[] {
   } catch { return [] }
 }
 
+// ───── 批改卷学员（学员A001 ↔ 真名）：真名只在本机。老师在助手里打的真名，发给 AI 前换成代号；AI 回答里的代号，显示 / 导出时换回真名 ─────
+let studentProvider: (() => Array<{ code: string; name: string }>) | null = null
+/** 主进程启动时注册：读 students 表（单测可注入假数据） */
+export function initStudentNames(p: () => Array<{ code: string; name: string }>): void { studentProvider = p }
+function studentPairs(): Array<{ code: string; name: string }> {
+  try { return (studentProvider?.() ?? []).map(s => ({ code: String(s.code ?? '').trim(), name: String(s.name ?? '').trim() })).filter(s => s.code && s.name.length >= 2 && s.name !== s.code) } catch { return [] }
+}
+/** 代号 → 真名（显示、导出用）。长的代号先换，免得 学员A0010 被 学员A001 截断 */
+export function restoreStudents(text: string): string {
+  if (!text || typeof text !== 'string') return text
+  const pairs = studentPairs().sort((a, b) => b.code.length - a.code.length)
+  let t = text
+  for (const p of pairs) if (t.includes(p.code)) t = t.split(p.code).join(p.name)
+  return t
+}
+/** 真名 → 代号（老师打的字发给 AI 前用）。长的名字先换，免得「王小明」被「小明」截断 */
+export function maskStudents(text: string): string {
+  if (!text || typeof text !== 'string') return text
+  const pairs = studentPairs().sort((a, b) => b.name.length - a.name.length)
+  let t = text
+  for (const p of pairs) if (t.includes(p.name)) t = t.split(p.name).join(p.code)
+  return t
+}
+
 export function restoreNames(sid: string, text: string): string {
   if (!text || typeof text !== 'string') return text
-  try { const ids = sessionDatasetIds(sid); return ids.length ? store().fromModel(ids, text) : text } catch { return text }
+  let t = text
+  try { const ids = sessionDatasetIds(sid); if (ids.length) t = store().fromModel(ids, t) } catch { /* 原样 */ }
+  return restoreStudents(t)
 }
 
 /** 递归还原对象 / 数组里的所有字符串值 */
 export function restoreDeep<T>(sid: string, value: T): T {
   const ids = (() => { try { return sessionDatasetIds(sid) } catch { return [] } })()
-  if (!ids.length) return value
-  const st = store()
-  const one = (s: string): string => { try { return st.fromModel(ids, s) } catch { return s } }
+  const hasStudents = studentPairs().length > 0
+  if (!ids.length && !hasStudents) return value
+  const st = ids.length ? store() : null
+  const one = (s: string): string => { let t = s; if (st) { try { t = st.fromModel(ids, t) } catch { /* 原样 */ } } return restoreStudents(t) }
   const walk = (v: unknown): unknown => {
     if (typeof v === 'string') return v.length < 2 ? v : one(v)
     if (Array.isArray(v)) return v.map(walk)
