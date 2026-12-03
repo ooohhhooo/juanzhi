@@ -5,11 +5,13 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Upload, UserRound } from 'lucide-react'
 import type { GradePaper, Student } from '../../../shared/grading'
 import { Btn, EmptyState, Icon, Page } from '../../design'
+import { useSubject } from '../../subject/SubjectContext'
 import '../../design/page-library.css'
 import './grading.css'
 import { grading } from './gradingApi'
 import { gradeText, isBusy, shortDate, studentName, STATUS_PLAIN } from './gradingText'
-import { useGradePapers, useGradingProgress, useStudents } from './useGrading'
+import { useGradePapers, useGradingProgress, useInvalidateGrading, useMovedPapers, useStudents } from './useGrading'
+import { SUBJECTS, asSubject } from '../../../shared/subject'
 import UploadModal from './UploadModal'
 
 /** 「学员 / 学情总览」两个页签，两个页面共用 */
@@ -20,6 +22,31 @@ export function GradingTabs() {
     <div className="ewb-gr-tabs">
       <Segmented value={pathname === '/students/overview' ? '/students/overview' : '/students'} onChange={v => nav(String(v))} data-testid="grading-tabs"
         options={[{ value: '/students', label: '学员' }, { value: '/students/overview', label: '学情总览' }]} />
+    </div>
+  )
+}
+
+/** 「有 N 份放到了语文」：卷子被自动认成别的学科、放进去了，当前学科下看不到时，告诉老师它没丢，点一下切过去 */
+export function MovedBanner({ studentId }: { studentId?: string }) {
+  const nav = useNavigate()
+  const { setSubject } = useSubject()
+  const refresh = useInvalidateGrading()
+  const { data: moved = [] } = useMovedPapers()
+  const list = studentId ? moved.filter(m => m.studentId === studentId) : moved
+  if (!list.length) return null
+  const to = asSubject(list[0].to)
+  const same = list.filter(m => m.to === to)
+  const name = SUBJECTS[to].name
+  const go = () => {
+    setSubject(to)
+    nav(studentId || new Set(same.map(m => m.studentId)).size === 1 ? `/students/${same[0].studentId}` : '/students')
+  }
+  const dismiss = () => { void grading.movedDismiss(list.map(m => m.paperId)).then(() => refresh()) }
+  return (
+    <div className="ewb-gr-alert ewb-gr-moved" role="status" data-testid="grading-moved-banner">
+      <span>有 <b>{same.length}</b> 份卷子看起来是{name}卷，已经自动放到{name}里了，在这里看不到不是丢了。{list.length > same.length ? `（另有 ${list.length - same.length} 份放到了别的学科）` : ''}</span>
+      <Btn tone="secondary" onClick={go} data-testid="grading-moved-go">去{name}看看</Btn>
+      <Btn tone="quiet" onClick={dismiss} data-testid="grading-moved-dismiss">知道了</Btn>
     </div>
   )
 }
@@ -47,9 +74,10 @@ export function BusyBar({ paper, prog }: { paper: GradePaper; prog?: JobProgress
 
 function StudentCard({ s, papers, prog }: { s: Student; papers: GradePaper[]; prog: Record<string, JobProgress> }) {
   const nav = useNavigate()
+  const { subject, def } = useSubject()
   const latest = papers.filter(p => p.status === 'done' || p.status === 'review').sort((a, b) => b.examDate.localeCompare(a.examDate))[0]
   const busy = papers.filter(p => isBusy(p.status))
-  const { data: kp = [] } = useKpWeak(s.id, papers.length > 0)
+  const { data: kp = [] } = useKpWeak(s.id, subject, papers.length > 0)
   const weak = kp.filter(k => k.state === 'weak').slice(0, 3)
   const needLook = papers.filter(p => p.status === 'review').length
   return (
@@ -63,7 +91,7 @@ function StudentCard({ s, papers, prog }: { s: Student; papers: GradePaper[]; pr
         </div>
       </div>
       <div className="ewb-gr-card__facts">
-        <span>{s.paperCount} 份卷子</span>
+        {s.paperCount > 0 ? <span>{s.paperCount} 份卷子</span> : <span className="ewb-gr-dim" data-testid="grading-card-nopaper">{def.name}还没有卷子{s.allPaperCount > 0 ? `（其他学科有 ${s.allPaperCount} 份）` : ''}</span>}
         {latest && <span>最近一次 <b>{scoreText(latest.scoreWritten) || `错 ${latest.counts.wrong} 题`}</b>（{shortDate(latest.examDate)}）</span>}
       </div>
       {needLook > 0 && <div className="ewb-gr-card__look">有 {needLook} 份卷子有题要你看一眼</div>}
@@ -73,17 +101,18 @@ function StudentCard({ s, papers, prog }: { s: Student; papers: GradePaper[]; pr
           <span className="ewb-gr-dim">还要加强</span>
           <ul>{weak.map(k => <li key={k.kp} title={k.plain}>{k.kpName}</li>)}</ul>
         </div>
-      ) : papers.length === 0 ? <div className="ewb-gr-dim">还没有卷子，点上面的按钮传第一份</div> : null}
+      ) : papers.length === 0 ? <div className="ewb-gr-dim">点上面的按钮，传一份{def.name}卷子</div> : null}
     </div>
   )
 }
 
-function useKpWeak(studentId: string, enabled: boolean) {
-  const [q] = useQueries({ queries: [{ queryKey: ['grading', 'kp', studentId], queryFn: () => grading.kpStates(studentId), enabled }] })
+function useKpWeak(studentId: string, subject: string, enabled: boolean) {
+  const [q] = useQueries({ queries: [{ queryKey: ['grading', 'kp', studentId, subject], queryFn: () => grading.kpStates(studentId, subject), enabled }] })
   return q
 }
 
 export default function StudentsPage() {
+  const { subject } = useSubject()
   const { data: students = [], isLoading } = useStudents()
   const { data: papers = [] } = useGradePapers()
   const prog = useGradingProgress()
@@ -99,8 +128,10 @@ export default function StudentsPage() {
   const sorted = useMemo(() => [...students].sort((a, b) => {
     const ba = (byStudent.get(a.id) ?? []).some(p => isBusy(p.status)) ? 1 : 0
     const bb = (byStudent.get(b.id) ?? []).some(p => isBusy(p.status)) ? 1 : 0
-    return bb - ba || (b.lastExamDate ?? '').localeCompare(a.lastExamDate ?? '')
-  }), [students, byStudent])
+    // 当前学科没有卷子的学员排在后面
+    const ea = a.paperCount > 0 ? 0 : 1, eb = b.paperCount > 0 ? 0 : 1
+    return ea - eb || bb - ba || (b.lastExamDate ?? '').localeCompare(a.lastExamDate ?? '')
+  }), [students, byStudent, subject])
 
   const openUpload = (f?: File[]) => { setFiles(f); setOpen(true) }
   const onDrop = (e: React.DragEvent) => {
@@ -123,6 +154,7 @@ export default function StudentsPage() {
               <Btn tone="primary" icon={Upload} onClick={() => openUpload()} data-testid="grading-upload-btn">上传批改过的卷子</Btn>
             </div>
           </div>
+          <MovedBanner />
           {isLoading ? <Skeleton active /> : students.length === 0 ? (
             <EmptyState title="还没有学员" description="把家长发来的卷子照片拖进来就行，软件会自动分析错题、写好讲解和家长话术。"
               steps={['点上面的「上传批改过的卷子」，或直接把照片拖进窗口', '选这是谁的卷子（没有就直接输入名字）', '等几分钟，看结果']}

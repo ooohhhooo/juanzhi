@@ -52,7 +52,7 @@ function startMock() {
       else if (/逐题标知识点和题型/.test(sys)) kind = 'kp'
       else if (/错题讲解、举一反三/.test(sys)) kind = 'explain'
       else if (/只重写家长话术/.test(sys)) kind = 'text'
-      state.requests.push({ kind, raw, images: imgs.length })
+      state.requests.push({ kind, raw, images: imgs.length, sys })
       const code = /【学员】(\S+)/.exec(user)?.[1] ?? '学员'
       if (kind === 'strip') {
         const items = []
@@ -80,7 +80,11 @@ function startMock() {
         const ids = wrongBlock.split('\n').map(l => Number(l.split('|')[0])).filter(n => Number.isInteger(n) && n > 0)
         const kps = (/【要出练习的知识点】[^\n]*\n列：[^\n]*\n([\s\S]*?)\n\s*【对应课程/.exec(user)?.[1] ?? '').split('\n').map(l => l.split('|')[0].trim()).filter(Boolean)
         return answer(body, res, JSON.stringify({
-          explain: ids.map(id => ({ id, text: '说「她」做的事，动词后面要加 s：She goes to school.' })),
+          // 三种回复轮着来：四项都有口诀 / 四项但口诀留空 / 模型只给一段 text（旧格式，当作「错在哪儿」）
+          explain: ids.map((id, n) => (n % 3 === 0
+            ? { id, wrongAt: '孩子写 go，应该是 goes。', kp: '说她做的事，动词要变样', method: '先找谁在做事，再看动词', trick: '他她它，动词加 s' }
+            : n % 3 === 1 ? { id, wrongAt: '孩子写 go，应该是 goes。', kp: '说她做的事，动词要变样', method: '先找谁在做事，再看动词', trick: '' }
+              : { id, text: '说「她」做的事，动词后面要加 s：She goes to school.' })),
           practice: kps.map(kp => ({ kp, questions: [{ q: 'My brother ___ football on Sundays.', options: ['play', 'plays', 'playing'], answer: 'plays', why: '说「他」做的事，动词加 s。' }, { q: 'The cat ___ milk every day.', options: ['drink', 'drinks', 'drinking'], answer: 'drinks', why: '说「它」做的事，动词加 s。' }] })),
           parentMessage: `${code}这次基础不错，有几道题还要加强：说他她它做的事时动词要加 s。可以针对这里专门练一练。`,
           summary: `${code}这次主要问题是动词后面忘了加 s。`
@@ -115,6 +119,22 @@ async function drawExam(file, w = 1000, h = 1400) {
   return file
 }
 
+/** 画一张合成的「语文 / 数学」卷子（卷头写着学科，题目是该学科的典型字眼），让本机文字识别读到 */
+async function drawSubjectExam(file, lines) {
+  const b64 = await ctx.page.evaluate(([L]) => {
+    const c = document.createElement('canvas'); c.width = 1100; c.height = 1500
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1100, 1500); g.fillStyle = '#000'
+    g.font = 'bold 44px sans-serif'; g.fillText(L[0], 40, 80)
+    g.font = '36px sans-serif'
+    L.slice(1).forEach((t, i) => g.fillText(t, 40, 160 + i * 64))
+    return c.toDataURL('image/png').split(',')[1]
+  }, [lines])
+  fs.writeFileSync(file, Buffer.from(b64, 'base64'))
+  return file
+}
+const MATH_LINES = ['2025年春期小学五年级阶段性测试 数学试卷', '一、计算题。（20分）', '1. 口算：3.5 + 2.5 =    12 ÷ 4 =', '2. 脱式计算：36 × 25 =', '3. 竖式计算：缺 120 - 45 =', '二、解决问题（应用题）', '一根绳子长 3 米，用去 1.2 米，还剩多少米？', '三、小数和分数比大小', '四、求下面图形的面积和周长，单位厘米']
+const CN_LINES = ['2025年春期小学五年级阶段性测试 语文试卷', '一、看拼音写词语。（8分）', '二、给加点字选择正确的读音，再组词。', '三、古诗默写。', '四、阅读短文，回答问题。', '五、习作：我的好朋友', '六、改正下面句子里的病句和标点', '七、写出下列词语的近义词和反义词']
+
 /** 在 antd 选择框里选「新学员：名字」 */
 async function pickNew(rootSel, name) {
   const { page } = ctx
@@ -123,8 +143,8 @@ async function pickNew(rootSel, name) {
   await page.locator('.ant-select-item-option', { hasText: `新学员：${name}` }).first().click()
 }
 
-async function waitPaper(pred, ms = 150000) {
-  return waitFor(async () => { const ps = await api('papers'); const hit = pred(ps); return hit || null }, ms, 800)
+async function waitPaper(pred, ms = 150000, subject = 'english') {
+  return waitFor(async () => { const ps = await api('papers', undefined, subject); const hit = pred(ps); return hit || null }, ms, 800)
 }
 const TERMINAL = ['review', 'done', 'failed']
 
@@ -251,6 +271,15 @@ async function main() {
   // ── 7 其余页签
   await page.click('[data-testid=grading-tab-wrong]')
   check('页签', '错题页签有题、有讲解', await page.locator('[data-testid=grading-wrong-item]').count() > 0 && await page.locator('[data-testid=grading-explain]').count() > 0)
+  {
+    const nWrong = await page.locator('[data-testid=grading-wrong-item]').count()
+    const cnt = t => page.locator(`[data-testid=grading-explain-${t}]`).count()
+    const labels = (await page.locator('[data-testid=grading-wrong-list]').innerText())
+    check('讲解四段', '每道错题带小标题：错在哪儿 / 知识点考察 / 做题方法', labels.includes('错在哪儿') && labels.includes('知识点考察') && labels.includes('做题方法') && (await cnt('wrongAt')) === nWrong && (await cnt('kp')) > 0 && (await cnt('method')) > 0, `${nWrong} 道错题`)
+    check('讲解四段', '口诀大招单独一个框；口诀留空的题不显示', (await cnt('trick')) > 0 && (await cnt('trick')) < nWrong && await page.locator('[data-testid=grading-wrong-item]:not(:has([data-testid=grading-explain-trick]))').count() > 0 && (await page.locator('[data-testid=grading-explain-trick]').first().innerText()).includes('★ 口诀大招'))
+    check('讲解四段', '模型只给一段 text 时当作「错在哪儿」，不丢内容', (await page.locator('[data-testid=grading-explain-wrongAt]').allInnerTexts()).some(t => t.includes('She goes to school')))
+    check('题目标题', '错题标题是「第一大题 · 第 n 题」，不是「一、选择 第 n 题」', /第一大题 · 第 \d+ 题/.test(await page.locator('.ewb-gr-wrong__top b').first().innerText()), await page.locator('.ewb-gr-wrong__top b').first().innerText())
+  }
   await page.click('[data-testid=grading-tab-practice]')
   check('页签', '举一反三有题，可勾选、有答案开关', await page.locator('[data-testid=grading-practice-q]').count() > 0 && await page.locator('[data-testid=grading-practice-answers]').isVisible())
   await page.click('[data-testid=grading-tab-course]')
@@ -331,6 +360,126 @@ async function main() {
   const r5 = await api('result', noScore.id)
   check('审核 4', '「重新读照片」清掉点过的对错、再读一遍图', again2?.status !== 'failed' && mock.requests.filter(q => q.kind === 'strip').length > stripBefore && r5.items.every(i => i.id !== target.id) && !r5.items.some(i => i.source === 'human'), `${again2?.status}`)
   void pBefore
+
+
+  // ── 10d 按学科隔离：英语下的卷子，数学下看不到；数学下传的卷子，英语下看不到
+  const pick = async id => {
+    await page.locator('[data-testid=subject-switch]').click()
+    await page.locator(`[data-testid=subject-opt-${id}]`).click()
+    await waitFor(async () => (await page.locator('[data-testid=subject-switch]').getAttribute('data-subject')) === id, 8000)
+    await sleep(500)
+  }
+  const enPapers = await api('papers', undefined, 'english')
+  check('学科', '1.7.1 之前和默认上传的卷子都是英语：英语下 3 份，数学、语文下 0 份', enPapers.length === 3 && (await api('papers', undefined, 'math')).length === 0 && (await api('papers', undefined, 'chinese')).length === 0, String(enPapers.length))
+  const sMath = await api('students', 'math')
+  check('学科', '学员三科共用：数学下学员列表还是 3 位，但卷子数都是 0', sMath.length === 3 && sMath.every(x => x.paperCount === 0 && x.allPaperCount === 1 && x.lastExamDate === null), JSON.stringify(sMath.map(x => [x.paperCount, x.allPaperCount])))
+  check('学科', '数学下看学员的知识点状态是空的', (await api('kpStates', stu.id, 'math')).length === 0 && (await api('kpStates', stu.id, 'english')).length > 0)
+  const ovMath = await api('overview', { subject: 'math' })
+  const ovEn = await api('overview', { subject: 'english' })
+  check('学科', '学情总览按学科：数学 0 份卷子，英语 3 份', ovMath.paperCount === 0 && ovMath.kps.length === 0 && ovEn.paperCount === 3, `${ovMath.paperCount}/${ovEn.paperCount}`)
+  await pick('math')
+  await go('#/students')
+  await page.waitForSelector('[data-testid=grading-student-card]')
+  const cards = page.locator('[data-testid=grading-student-card]')
+  check('学科', '数学下学员页：三位学员都在，每张卡片写着「数学还没有卷子」，不显示英语的数字', await cards.count() === 3 && await page.locator('[data-testid=grading-card-nopaper]').count() === 3 && (await page.locator('[data-testid=grading-card-nopaper]').first().innerText()).includes('数学还没有卷子') && !(await page.locator('[data-testid=grading-student-grid]').innerText()).includes('还要加强'))
+  await go(`#/students/${stu.id}`)
+  await page.waitForSelector('[data-testid=grading-student-page]')
+  check('学科', '数学下学员档案：卷子列表和知识点都是空的', await page.locator('[data-testid=grading-paper-row]').count() === 0 && await page.locator('[data-testid=grading-kp-item]').count() === 0)
+  await go('#/students/overview')
+  await page.waitForSelector('[data-testid=grading-overview-page]')
+  await sleep(800)
+  check('学科', '数学下学情总览看不到英语卷子', await page.locator('[data-testid=grading-overview-row]').count() === 0 && (await page.locator('[data-testid=grading-overview-page]').innerText()).includes('数学卷子'))
+  // 数学下上传一份
+  await go(`#/students/${stu.id}`)
+  await page.waitForSelector('[data-testid=grading-student-page]')
+  await page.click('[data-testid=grading-upload-btn]')
+  await page.waitForSelector('[data-testid=grading-upload-mode]')
+  check('学科', '上传窗口写明这次传的是数学卷子', (await page.locator('[data-testid=grading-upload-subject]').innerText()).includes('数学'))
+  const pngMath = await drawSubjectExam(path.join(work, 'math.png'), MATH_LINES)
+  await stubOpen([pngMath])
+  await page.click('[data-testid=grading-dropzone]')
+  await page.waitForSelector('[data-testid=grading-upload-thumbs] li')
+  await page.click('[data-testid=grading-upload-submit]')
+  await waitFor(async () => !(await page.locator('[data-testid=grading-upload-mode]').isVisible()), 15000)
+  const mp = await waitPaper(ps => ps.find(p => TERMINAL.includes(p.status)), 150000, 'math')
+  check('学科', '数学下传的卷子存成数学，分析成功', mp?.subject === 'math' && mp.status !== 'failed', mp ? `${mp.subject} ${mp.status} ${mp.statusText}` : '超时')
+  check('学科', '读图用的是数学版提示词，不是英语版', mock.requests.some(q => q.kind === 'strip' && q.sys.includes('小学数学老师的助手')) && mock.requests.filter(q => q.kind === 'strip').some(q => q.sys.includes('小学英语老师的助手')))
+  const mres = await api('result', mp.id)
+  check('学科', '数学卷子里没有题被标成听力', mres.items.length > 0 && mres.items.every(i => !i.isListening))
+  check('学科', '数学下：这位学员 1 份卷子，英语那份不在', (await api('papers', stu.id, 'math')).length === 1 && (await api('papers', stu.id, 'english')).length === 1)
+  await sleep(800)
+  check('学科', '数学下档案的时间线只有数学那份', await page.locator('[data-testid=grading-paper-row]').count() === 1)
+  await go('#/students')
+  await page.waitForSelector('[data-testid=grading-student-card]')
+  await sleep(500)
+  check('学科', '数学下学员页：有数学卷子的学员排最前，其余两位写「数学还没有卷子」', (await page.locator('[data-testid=grading-student-card]').first().getAttribute('data-student-id')) === stu.id && await page.locator('[data-testid=grading-card-nopaper]').count() === 2)
+  const ovMath2 = await api('overview', { subject: 'math' })
+  check('学科', '数学学情总览：1 位学员、1 份卷子', ovMath2.paperCount === 1 && ovMath2.studentCount === 1, JSON.stringify([ovMath2.studentCount, ovMath2.paperCount]))
+  // 正在看数学卷子的结果页，切到英语 → 回到学员档案
+  await go(`#/students/${stu.id}/papers/${mp.id}`)
+  await page.waitForSelector('[data-testid=grading-result-page]')
+  await pick('english')
+  const back = await waitFor(async () => (await page.evaluate(() => location.hash)) === `#/students/${stu.id}`, 8000)
+  check('学科', '正在看数学卷子的结果页时切到英语：自动回到学员档案，不继续显示数学内容', !!back && !(await page.locator('[data-testid=grading-result-page]').isVisible().catch(() => false)))
+  check('学科', '切回英语：档案里只有英语那份', await page.locator('[data-testid=grading-paper-row]').count() === 1 && (await api('papers', undefined, 'english')).every(p => p.id !== mp.id))
+  // 改学科：把英语下的一份卷子改成语文
+  const mv = enPapers.find(p => p.id !== p1.id)
+  await go(`#/students/${mv.studentId}/papers/${mv.id}`)
+  await page.waitForSelector('[data-testid=grading-result-page]')
+  await page.click('[data-testid=grading-edit]')
+  await page.click('[data-testid=grading-edit-subject]')
+  await page.locator('.ant-select-item-option', { hasText: '语文卷子' }).click()
+  await page.click('.ant-modal-footer .ant-btn-primary')
+  await page.waitForSelector('[data-testid=grading-subject-ok]')
+  const ctext = await page.locator('.ant-modal-confirm-content').innerText()
+  check('学科', '改学科前弹确认：说明会重新识别、要几分钟、会出现在语文下', ctext.includes('重新识别') && ctext.includes('几分钟') && ctext.includes('语文'), ctext.replace(/\n/g, ' '))
+  await page.click('[data-testid=grading-subject-ok]')
+  const inCn = await waitFor(async () => (await api('papers', undefined, 'chinese')).find(p => p.id === mv.id && TERMINAL.includes(p.status)), 150000, 800)
+  check('学科', '改成语文后，这份卷子出现在语文下、英语下没有了，并按语文重新识别完成', !!inCn && inCn.status !== 'failed' && (await api('papers', undefined, 'english')).every(p => p.id !== mv.id), inCn ? `${inCn.status} ${inCn.statusText}` : '超时')
+  check('学科', '重新识别时读图用了语文版提示词', mock.requests.some(q => q.kind === 'strip' && q.sys.includes('小学语文老师的助手')))
+  await pick('chinese')
+  await go('#/students')
+  await page.waitForSelector('[data-testid=grading-student-card]')
+  await sleep(500)
+  check('学科', '语文下学员页：改过来的那位排最前，其余写「语文还没有卷子」', (await page.locator('[data-testid=grading-student-card]').first().getAttribute('data-student-id')) === mv.studentId && await page.locator('[data-testid=grading-card-nopaper]').count() === 2)
+  await pick('english')
+
+
+  // ── 10e 自动认学科：数学下传了一张卷头写着「语文试卷」的卷子 → 自动放到语文，数学下有提示，老师手动改过学科的不再被改回
+  const pngCn = await drawSubjectExam(path.join(work, 'chinese.png'), CN_LINES)
+  await pick('math')
+  await go(`#/students/${stu.id}`)
+  await page.waitForSelector('[data-testid=grading-student-page]')
+  await page.click('[data-testid=grading-upload-btn]')
+  await page.waitForSelector('[data-testid=grading-upload-mode]')
+  await stubOpen([pngCn])
+  await page.click('[data-testid=grading-dropzone]')
+  await page.waitForSelector('[data-testid=grading-upload-thumbs] li')
+  await page.click('[data-testid=grading-upload-submit]')
+  await waitFor(async () => !(await page.locator('[data-testid=grading-upload-mode]').isVisible()), 15000)
+  const cnPaper = await waitFor(async () => (await api('papers', stu.id, 'chinese')).find(p => p.id !== mv.id && TERMINAL.includes(p.status)), 150000, 800)
+  check('认学科', '数学下传的语文卷头卷子：最终在语文下出现，数学下没有它', !!cnPaper && cnPaper.status !== 'failed' && (await api('papers', stu.id, 'math')).every(p => p.id !== cnPaper.id), cnPaper ? `${cnPaper.subject} ${cnPaper.status} ${cnPaper.statusText}` : '超时')
+  const cnRes = cnPaper ? await api('result', cnPaper.id) : null
+  check('认学科', '结果里有一句提示：看起来是语文卷，已经放到语文里了', !!cnRes?.notice && cnRes.notice.includes('语文卷') && cnRes.notice.includes('已经放到语文里了'), cnRes?.notice)
+  check('认学科', '读图用的是语文版提示词（认完学科才读图）', mock.requests.filter(q => q.kind === 'strip').some(q => q.sys.includes('小学语文老师的助手')) )
+  await sleep(1000)
+  const banner = page.locator('[data-testid=grading-moved-banner]')
+  check('认学科', '数学下的学员档案顶部提示：有 1 份放到了语文，不是丢了', await banner.isVisible() && (await banner.innerText()).includes('语文') && (await banner.innerText()).includes('1'), await banner.innerText().catch(() => '看不到'))
+  await go('#/students')
+  await page.waitForSelector('[data-testid=grading-student-card]')
+  check('认学科', '数学下的学员页也有同样的提示', await page.locator('[data-testid=grading-moved-banner]').isVisible())
+  await page.click('[data-testid=grading-moved-go]')
+  await waitFor(async () => (await page.locator('[data-testid=subject-switch]').getAttribute('data-subject')) === 'chinese', 8000)
+  await sleep(600)
+  check('认学科', '点「去语文看看」：切到语文，并停在这位学员的档案页', (await page.evaluate(() => location.hash)) === `#/students/${stu.id}` && await page.locator('[data-testid=grading-paper-row]').count() >= 1)
+  await pick('math')
+  await go('#/students')
+  await page.waitForSelector('[data-testid=grading-student-card]')
+  await page.click('[data-testid=grading-moved-dismiss]')
+  await sleep(600)
+  check('认学科', '点「知道了」后提示消失', !(await page.locator('[data-testid=grading-moved-banner]').isVisible().catch(() => false)))
+  check('认学科', '老师手动改成语文的那份（图是英语卷）没有被自动改回英语', (await api('papers', undefined, 'chinese')).some(p => p.id === mv.id))
+  await pick('english')
 
   // ── 11 隐私：模拟 AI 收到的所有请求里没有真名
   const leaked = mock.requests.filter(q => NAMES.some(n => q.raw.includes(n)))

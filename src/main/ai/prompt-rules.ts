@@ -29,8 +29,8 @@ export const REQUIRED: Record<string, string[]> = {
   'p8_grade_text.user': ['TOTALS']
 }
 
-/** 有语文 / 数学版本的提示词（其余三个——课程表整理、文字归类、角色草稿——与学科无关，只有一份） */
-export const SUBJECT_PROMPT_IDS = ['p1_text', 'p1_vision', 'p2_yoy', 'p2_kp', 'p3_report', 'p3_boss', 'p3_parent', 'p3_teacher', 'p3_tricks', 'p4_variant_gen', 'p4_variant_check', 'p5_course_cols', 'p5_course_match', 'p5_course_advice', 'p5_course_hint'] as const
+/** 有语文 / 数学版本的提示词（其余三个——课程表整理、文字归类、角色草稿——与学科无关，只有一份；批改卷只有读图一条有分学科版本，其余三条用 {{SUBJECT_NAME}} 变量） */
+export const SUBJECT_PROMPT_IDS = ['p1_text', 'p1_vision', 'p2_yoy', 'p2_kp', 'p3_report', 'p3_boss', 'p3_parent', 'p3_teacher', 'p3_tricks', 'p4_variant_gen', 'p4_variant_check', 'p5_course_cols', 'p5_course_match', 'p5_course_advice', 'p5_course_hint', 'p8_grade_strip'] as const
 /** 非英语学科的 key 前缀；英语沿用无前缀的老 key（老用户存的改写、数据包都不用改） */
 export const PROMPT_SUBJECT_PREFIXES = ['chinese', 'math'] as const
 

@@ -131,7 +131,9 @@ export function layoutBoxes(items: Array<{ photo: number; page: number; col: num
 }
 
 /** 听力题：AI 说「听力」，或者所在大题的标题里有「听」「录音」 */
-export function isListeningItem(it: { aiAnswer: string; secText?: string }): boolean {
+export function isListeningItem(it: { aiAnswer: string; secText?: string }, subject?: string): boolean {
+  // 只有英语有听力题：语文的「听写」、数学里的「听」字都不能被当成听力
+  if (subject && subject !== 'english') return false
   return it.aiAnswer.trim() === '听力' || /听|录音|listen/i.test(it.secText ?? '')
 }
 

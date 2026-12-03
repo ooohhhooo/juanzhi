@@ -27,6 +27,10 @@ import type { StripPlan } from './strips'
 import { mergeItems } from './merge'
 import type { RawItem } from './merge'
 import { decideVerdict } from './verdict'
+import { ocrTextOf, pickPaperSubject } from './subject-detect'
+import { notifyDataChanged } from '../events'
+import { asSubject } from '../../shared/subject'
+import { isSubjectFixed, markMoved } from './store'
 import { analyzePaper, refreshTexts } from './analyze'
 import type { AnalyzeInput, AnalyzeOutput } from './analyze'
 import {
@@ -112,7 +116,7 @@ async function ocr(file: string): Promise<TextLine[]> {
 // ───────────────────────── 预处理 ─────────────────────────
 
 interface PreparedPage { photo: number; page: number; width: number; height: number; small: boolean; file: string; strips: Array<StripPlan & { photo: number; page: number; img: Bgra; dataUrl: string }> }
-interface Prepared { pages: PreparedPage[]; nameHint: string; /** 有照片没认出姓名栏、按惯例遮了最上面一条 */ maskFallback: boolean }
+interface Prepared { pages: PreparedPage[]; nameHint: string; /** 本机识别出的卷面文字（只在本机用来认学科，不发给 AI） */ ocrText: string; /** 有照片没认出姓名栏、按惯例遮了最上面一条 */ maskFallback: boolean }
 
 /** 一张照片：转正 + 识别 + 遮挡。返回转正遮挡后的整图和页范围、识别行 */
 async function straighten(file: string, workDir: string, idx: number, ctx: PipelineCtx): Promise<{ up: Bgra; masked: Bgra; lines: TextLine[]; masks: Box[]; split: number | null; hint: string; fallback: boolean }> {
@@ -150,6 +154,7 @@ async function preparePhotos(dir: string, files: string[], ctx: PipelineCtx, say
   const pages: PreparedPage[] = []
   let nameHint = ''
   let maskFallback = false
+  const texts: string[] = []
   await fsp.mkdir(path.join(dir, 'strips'), { recursive: true })
   for (const [pi, file] of files.entries()) {
     check(ctx)
@@ -157,6 +162,7 @@ async function preparePhotos(dir: string, files: string[], ctx: PipelineCtx, say
     const s = await straighten(file, dir, pi, ctx)
     if (!nameHint) nameHint = s.hint
     if (s.fallback) maskFallback = true
+    texts.push(ocrTextOf(s.lines))
     const safeLines = dropMasked(s.lines, s.masks)
     const rects: Box[] = s.split == null ? [{ x: 0, y: 0, w: 1, h: 1 }] : [{ x: 0, y: 0, w: s.split + 0.01, h: 1 }, { x: s.split - 0.01, y: 0, w: 1 - s.split + 0.01, h: 1 }]
     for (const [k, r] of rects.entries()) {
@@ -178,7 +184,7 @@ async function preparePhotos(dir: string, files: string[], ctx: PipelineCtx, say
       pages.push({ photo: pi, page: k, width: pg.w, height: pg.h, small: q.level === 'small', file: file2, strips })
     }
   }
-  return { pages, nameHint, maskFallback }
+  return { pages, nameHint, maskFallback, ocrText: texts.join('\n') }
 }
 
 // ───────────────────────── 读题 ─────────────────────────
@@ -203,14 +209,14 @@ function saveGroupRead(paperId: string, k: number, g: GroupRead): void {
   } catch (e) { console.warn(`[grading] 保存读图结果失败: ${(e as Error).message}`) }
 }
 
-async function readStrips(paperId: string, pages: PreparedPage[], ctx: PipelineCtx, say: (p: number, m: string) => void): Promise<{ raw: RawItem[]; calls: number; promptTokens: number; completionTokens: number; score: string | null; fullScore: number | null }> {
+async function readStrips(paperId: string, subject: string, pages: PreparedPage[], ctx: PipelineCtx, say: (p: number, m: string) => void): Promise<{ raw: RawItem[]; calls: number; promptTokens: number; completionTokens: number; score: string | null; fullScore: number | null }> {
   const cfg = loadConfig()
   const creds = visionCreds(cfg)
   const model = cfg.vision_model.trim()
   if (!model) throw new GradeError('还没有设置读图模型，请到「设置 → AI 服务」里填写')
   if (!creds.key) throw new GradeError('还没有设置 AI 密钥，请到「设置 → AI 服务」里填写')
-  const system = promptText('p8_grade_strip', 'system')
-  const userTpl = promptText('p8_grade_strip', 'user')
+  const system = promptText('p8_grade_strip', 'system', subject)
+  const userTpl = promptText('p8_grade_strip', 'user', subject)
   const lim = effectiveMaxTokens(cfg, model)
 
   const groups: Array<PreparedPage['strips']> = []
@@ -288,13 +294,13 @@ async function readStrips(paperId: string, pages: PreparedPage[], ctx: PipelineC
 // ───────────────────────── 合并、定对错 ─────────────────────────
 
 /** 横条读出来的原始题 → 合并去重 → 定对错 → 可以存库的题（还没有知识点和讲解） */
-export function buildItems(raw: RawItem[], smallPages: Set<string>): NewItem[] {
-  const merged = mergeItems(raw)
+export function buildItems(raw: RawItem[], smallPages: Set<string>, subject?: string): NewItem[] {
+  const merged = mergeItems(raw, subject)
   const boxes = layoutBoxes(merged)
   return merged.map((m, k) => {
-    const isListening = isListeningItem(m)
+    const isListening = isListeningItem(m, subject)
     const v = decideVerdict({
-      teacherMark: m.teacher, studentAnswer: m.student, aiAnswer: m.aiAnswer, aiSure: m.aiSure, isListening,
+      teacherMark: m.teacher, studentAnswer: m.student, aiAnswer: m.aiAnswer, aiSure: m.aiSure, isListening, subject,
       photoSmall: smallPages.has(`${m.photo}/${m.page}`), mergeConflict: m.conflict, doubleRead: m.doubleRead
     })
     return {
@@ -354,14 +360,27 @@ export async function runGradePaper(paperId: string, ctx: PipelineCtx): Promise<
     say('prepare', 2, '正在整理照片')
     const prepared = await preparePhotos(dir, files, ctx, (p, m) => say('prepare', p, m))
     updatePaperFields(paperId, { photoSmall: prepared.pages.some(p => p.small), nameHint: prepared.nameHint })
-    writeNotice(paperId, prepared.maskFallback ? FALLBACK_NOTICE : '')
+    // 认学科：读图提示词要按学科选，所以放在本机识别之后、读图之前。老师手动改过学科的不再自动改
+    let subject = asSubject(row.subject)
+    let moveNote = ''
+    if (!isSubjectFixed(paperId)) {
+      const pick = pickPaperSubject(prepared.ocrText, String(row.title ?? ''), subject)
+      if (pick.changed) {
+        markMoved(paperId, subject, pick.subject)
+        updatePaperFields(paperId, { subject: pick.subject })
+        subject = pick.subject
+        moveNote = pick.notice
+        notifyDataChanged('grading')
+      }
+    }
+    writeNotice(paperId, [moveNote, prepared.maskFallback ? FALLBACK_NOTICE : ''].filter(Boolean).join('。'))
     check(ctx)
 
     setPaperStatus(paperId, 'reading', 'AI 正在读题')
-    const r = await readStrips(paperId, prepared.pages, ctx, (p, m) => say('read', p, m))
+    const r = await readStrips(paperId, subject, prepared.pages, ctx, (p, m) => say('read', p, m))
     check(ctx)
     const small = new Set(prepared.pages.filter(p => p.small).map(p => `${p.photo}/${p.page}`))
-    const items = buildItems(r.raw, small)
+    const items = buildItems(r.raw, small, subject)
     if (!items.length) throw new GradeError('没有从照片里读出题目，可能照片太模糊或不是卷子。换一张清楚的再试')
     replaceItems(paperId, items)
     // 卷面分数：读到了就存（读不到不动，老师可以手填）
@@ -390,7 +409,7 @@ export async function runGradeDry(files: string[], outDir: string, ctx: Pipeline
   await fsp.mkdir(outDir, { recursive: true })
   const say = (p: number, m: string) => process.stdout.write(`[lab] ${p}% ${m}\n`)
   const prepared = await preparePhotos(outDir, files, ctx, say)
-  const r = await readStrips('lab', prepared.pages, ctx, say)
+  const r = await readStrips('lab', 'english', prepared.pages, ctx, say)
   const small = new Set(prepared.pages.filter(p => p.small).map(p => `${p.photo}/${p.page}`))
   const items = buildItems(r.raw, small)
   return { items, nameHint: prepared.nameHint, pages: prepared.pages.map(p => ({ photo: p.photo, page: p.page, width: p.width, height: p.height, small: p.small })), usage: { calls: r.calls, promptTokens: r.promptTokens, completionTokens: r.completionTokens } }

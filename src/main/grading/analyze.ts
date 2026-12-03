@@ -5,11 +5,11 @@
  * 为了单测不联网、不依赖 electron，所有外部依赖（模型、提示词、知识点树、课程）都在 AnalyzeDeps 里，默认用真实的，测试传假的。
  */
 import type { ZodType, z } from 'zod'
-import type { CourseHit, GradeItem, GradeResult } from '../../shared/grading.ts'
+import type { CourseHit, ExplainParts, GradeItem, GradeResult } from '../../shared/grading.ts'
 import { subjectName } from '../../shared/subject.ts'
 import { extractJson, formatZodError } from '../parse/schema.ts'
 import {
-  ExplainOutSchema, KpOutSchema, TextOutSchema, buildWeakKps, chunkBySection, cleanPractice, cleanTags, clipText, coursesText, fallbackExplain,
+  ExplainOutSchema, KpOutSchema, TextOutSchema, buildWeakKps, chunkBySection, cleanPractice, cleanTags, clipText, coursesText, fallbackExplain, explainPartsOf, storeExplain,
   gradeInfo, goodKps, isWrongVerdict, itemLines, practiceKpLines, stripCodes, templateTexts, totalsText, weakLines, wrongLines
 } from './analyze-core.ts'
 import type { KpInfo, KpTag } from './analyze-core.ts'
@@ -24,6 +24,9 @@ export interface AnalyzeOutput {
 }
 
 export interface Msg { role: 'system' | 'user' | 'assistant'; content: string }
+/** 模型没给这道题的讲解时的保底：只有「错在哪儿」一段 */
+const fallbackParts = (i: GradeItem): ExplainParts => ({ wrongAt: fallbackExplain(i), kp: '', method: '', trick: '' })
+
 export type CallKind = 'grade-kp' | 'grade-explain' | 'grade-text'
 export type PromptName = 'p8_grade_kp' | 'p8_grade_explain' | 'p8_grade_text'
 
@@ -114,7 +117,7 @@ export async function analyzePaper(input: AnalyzeInput, ctx: { signal: AbortSign
   const practiceKps = weakKps.slice(0, PRACTICE_KP_MAX)
   const batches: GradeItem[][] = []
   for (let i = 0; i < wrong.length; i += EXPLAIN_BATCH) batches.push(wrong.slice(i, i + EXPLAIN_BATCH))
-  const explain = new Map<number, string>()
+  const explain = new Map<number, ExplainParts>()
   let practice: GradeResult['practice'] = []
   let parentMessage = ''
   let summary = ''
@@ -131,7 +134,7 @@ export async function analyzePaper(input: AnalyzeInput, ctx: { signal: AbortSign
     const out = await callJson(deps, 'grade-explain', msgs, ExplainOutSchema, { paperId: input.paperId, signal: ctx.signal },
       v => (first && (!v.parentMessage.trim() || !v.summary.trim()) ? 'parentMessage 和 summary 不能是空的' : null))
     const ids = new Set(batch.map(i => i.id))
-    for (const e of out.explain) if (ids.has(e.id) && e.text.trim() && !explain.has(e.id)) explain.set(e.id, e.text)
+    for (const e of out.explain) { const p = explainPartsOf(e); if (ids.has(e.id) && p && !explain.has(e.id)) explain.set(e.id, p) }
     if (first) {
       practice = cleanPractice(out.practice, new Set(practiceKps.map(w => w.kp)), items.map(i => i.stem))
       parentMessage = out.parentMessage
@@ -140,7 +143,7 @@ export async function analyzePaper(input: AnalyzeInput, ctx: { signal: AbortSign
   }
   const clean = (s: string, n: number): string => clipText(stripCodes(s, kpInfo), n)
   return {
-    items: items.map(i => ({ id: i.id, kpMain: i.kpMain, kpSecondary: i.kpSecondary, qtype: i.qtype, explain: isWrongVerdict(i.verdict) ? clean(explain.get(i.id) ?? fallbackExplain(i), 120) : '' })),
+    items: items.map(i => ({ id: i.id, kpMain: i.kpMain, kpSecondary: i.kpSecondary, qtype: i.qtype, explain: isWrongVerdict(i.verdict) ? storeExplain(explain.get(i.id) ?? fallbackParts(i), kpInfo) : '' })),
     weakKps,
     practice: practice.map(p => ({ ...p, questions: p.questions.map(q => ({ ...q, q: stripCodes(q.q, kpInfo), why: stripCodes(q.why, kpInfo) })) })),
     parentMessage: clean(parentMessage, 200),
@@ -191,10 +194,10 @@ export async function refreshTexts(input: AnalyzeInput, prev: AnalyzeOutput, ctx
         out = await callJson(deps, 'grade-explain', msgs, ExplainOutSchema, { paperId: input.paperId, signal: ctx.signal })
       } catch (e) { if (ctx.signal.aborted) throw e }
     }
-    const got = new Map<number, string>()
-    if (out) for (const e of out.explain) if (e.text.trim() && !got.has(e.id)) got.set(e.id, e.text)
+    const got = new Map<number, ExplainParts>()
+    if (out) for (const e of out.explain) { const p = explainPartsOf(e); if (p && !got.has(e.id)) got.set(e.id, p) }
     const clean = (t: string, n: number): string => clipText(stripCodes(t, kpInfo), n)
-    for (const i of need) explains.push({ id: i.id, explain: clean(got.get(i.id) ?? fallbackExplain(i), 120) })
+    for (const i of need) explains.push({ id: i.id, explain: storeExplain(got.get(i.id) ?? fallbackParts(i), kpInfo) })
     if (out && needKps.length) {
       const extra = cleanPractice(out.practice, new Set(needKps.map(w => w.kp)), items.map(i => i.stem))
         .map(p => ({ ...p, questions: p.questions.map(q => ({ ...q, q: stripCodes(q.q, kpInfo), why: stripCodes(q.why, kpInfo) })) }))

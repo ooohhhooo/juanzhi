@@ -34,7 +34,7 @@ assert.ok(isPromptKey('p1_text.system') && isPromptKey('math:p1_text.system') &&
 assert.ok(!isPromptKey('math:p6_classify_propose.system') && !isPromptKey('math:p7_role_draft.user') && !isPromptKey('french:p1_text.system'), '没有学科版本的提示词不认学科前缀')
 assert.ok(promptProblem('math:p1_text.system', '没有那个词'), 'P1 的 system 必须有 JSON：带学科前缀也要查')
 assert.ok(promptProblem('math:p1_text.user', '缺占位符'), '带学科前缀也要查必需占位符')
-assert.equal(SUBJECT_PROMPT_IDS.length, 15)
+assert.equal(SUBJECT_PROMPT_IDS.length, 16)
 
 const ROUTE = {
   p1_text: [['system', 'JSON'], ['user', '知识点树']], p1_vision: [['system', 'JSON'], ['user', '知识点树']],
@@ -43,6 +43,7 @@ const ROUTE = {
   p3_parent: [['system', '【读者：家长】']], p3_teacher: [['system', '【读者：辅导老师】'], ['system', '考情分析报告']],
   p3_tricks: [['system', '【任务：口诀大招】']], p4_variant_gen: [['system', '【任务：同类变形题】']], p4_variant_check: [['system', '【任务：独立解答】']],
   p5_course_cols: [['system', '请只判断「哪几行是表头']], p5_course_match: [['system', '请以课为单位判断每节课主要讲了哪些考点']],
+  p8_grade_strip: [['system', '只输出一个 JSON 对象'], ['user', '张小图']],
   p5_course_advice: [['system', '要写一段能直接发给家长的话（150–200 字']], p5_course_hint: [['system', '要给家长版报告写结尾处的一句课程建议']]
 }
 let nFiles = 0
@@ -62,7 +63,7 @@ for (const s of ['chinese', 'math']) {
   // 学科名出现在角色里
   for (const id of ['p1_text', 'p1_vision', 'p3_report', 'p3_parent', 'p4_variant_gen']) assert.ok(read(`${id}.${s}.system.txt`).includes(`小学${word}`), `${id} 的角色要写小学${word}`)
 }
-assert.equal(nFiles, 60)
+assert.equal(nFiles, 64)
 
 // 识别提示词按调研里的难点来写
 {

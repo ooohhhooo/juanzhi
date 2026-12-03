@@ -90,7 +90,11 @@ export interface Student {
   grade: number | null
   school: string
   note: string
+  /** 当前学科的卷子数（查询时没指定学科 = 三科合计） */
   paperCount: number
+  /** 三科合计的卷子数（卡片上区分「这科还没有卷子」和「完全没有卷子」） */
+  allPaperCount: number
+  /** 当前学科最近一次考试日期 */
   lastExamDate: string | null
   createdAt: string
 }
@@ -159,7 +163,7 @@ export interface GradeBatchGroup { studentId?: string; newStudentName?: string; 
 export interface GradeBatchReq { groups: GradeBatchGroup[]; subject?: string }
 
 /** 学情总览（多个学员、一段时间）：哪些知识点错得多、比上一段时间多了还是少了 */
-export interface OverviewReq { studentIds?: string[]; from?: string; to?: string }
+export interface OverviewReq { studentIds?: string[]; from?: string; to?: string; subject?: string }
 export interface OverviewKpRow { kp: string; kpName: string; plain: string; students: number; wrongStudents: number; wrongRate: number; prevWrongRate: number | null; courses: CourseHit[] }
 export interface OverviewResult { studentCount: number; paperCount: number; from: string; to: string; kps: OverviewKpRow[]; byMonth: Array<{ month: string; papers: number; wrongRate: number }> }
 
@@ -217,3 +221,67 @@ export type GradeReviewResult = GradeResult & { textsUpdated: boolean }
 
 /** 重试参数：reread = true 表示清掉已读出的题和点过的对错，整份重新读照片（要再花一次读图的钱） */
 export interface GradeRetryOpts { reread?: boolean }
+
+
+// ── 错题讲解：四段（错在哪儿 / 知识点考察 / 做题方法 / 口诀大招）──
+export interface ExplainParts { wrongAt: string; kp: string; method: string; trick: string }
+/** 存库前每段最多多少字（提示词要求更短，这里只是兜底截断） */
+export const EXPLAIN_CLIP = { wrongAt: 100, kp: 60, method: 100, trick: 30 } as const
+const EMPTY_EXPLAIN: ExplainParts = { wrongAt: '', kp: '', method: '', trick: '' }
+/**
+ * grade_items.explain 这一列存的是文本：1.7.0 存的是一整段话，1.7.1 起存 JSON {"wrongAt","kp","method","trick"}。
+ * 读出来统一成四段；老数据（一整段话）当作只有「错在哪儿」。不需要数据库迁移。
+ */
+export function parseExplain(raw: string | null | undefined): ExplainParts {
+  const s = String(raw ?? '').trim()
+  if (!s) return { ...EMPTY_EXPLAIN }
+  if (s.startsWith('{')) {
+    try {
+      const j = JSON.parse(s)
+      if (j && typeof j === 'object' && (typeof j.wrongAt === 'string' || typeof j.kp === 'string' || typeof j.method === 'string')) {
+        const t = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+        return { wrongAt: t(j.wrongAt), kp: t(j.kp), method: t(j.method), trick: t(j.trick) }
+      }
+    } catch { /* 不是 JSON：当一整段话 */ }
+  }
+  return { ...EMPTY_EXPLAIN, wrongAt: s }
+}
+export const encodeExplain = (p: ExplainParts): string => JSON.stringify({ wrongAt: p.wrongAt, kp: p.kp, method: p.method, trick: p.trick })
+/** 是不是没有任何讲解内容 */
+export const explainEmpty = (p: ExplainParts): boolean => !p.wrongAt && !p.kp && !p.method && !p.trick
+
+// ── 题目标题：「第五大题 · 第 5 题」──
+const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+/** 1–99 的中文数字：5 → 五，12 → 十二，21 → 二十一 */
+export function cnNumber(n: number): string {
+  if (!Number.isInteger(n) || n < 1 || n > 99) return String(n)
+  if (n < 10) return CN_DIGITS[n]
+  const t = Math.floor(n / 10), o = n % 10
+  return `${t === 1 ? '' : CN_DIGITS[t]}十${o ? CN_DIGITS[o] : ''}`
+}
+const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, Ⅰ: 1, Ⅱ: 2, Ⅲ: 3, Ⅳ: 4, Ⅴ: 5, Ⅵ: 6, Ⅶ: 7, Ⅷ: 8, Ⅸ: 9, Ⅹ: 10 }
+const CN_VAL: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }
+/** 大题号 → 数字（认得：5、V、Ⅴ、五、十二、第五大题、五、选择题）；认不出返回 0 */
+function secNumber(sec: string): number {
+  const m = /^第?\s*(\d{1,2}|[IVXⅠ-Ⅹ]{1,4}|[一二三四五六七八九十]{1,3})\s*(?:大题|题|部分)?\s*(?:[、.．:：,，)）]|$)/i.exec(sec.normalize('NFKC').trim())
+  if (!m) return 0
+  const t = m[1]
+  if (/^\d+$/.test(t)) return Number(t)
+  if (ROMAN[t.toUpperCase()] || ROMAN[t]) return ROMAN[t.toUpperCase()] ?? ROMAN[t]
+  if (t === '十') return 10
+  if (t.length === 1) return CN_VAL[t] ?? 0
+  if (t[0] === '十') return 10 + (CN_VAL[t[1]] ?? 0)
+  if (t[1] === '十') return (CN_VAL[t[0]] ?? 0) * 10 + (t[2] ? CN_VAL[t[2]] ?? 0 : 0)
+  return 0
+}
+/**
+ * 结果页、看一眼、家长版导出、续报报告共用的题目标题：
+ * 「第五大题 · 第 5 题」；大题号为空只写「第 5 题」；小题号带子题（12(1)）照常显示；认不出的大题号（如「听力部分」）原样放前面；都没有返回 ''。
+ */
+export function itemTitle(sec: string, no: string): string {
+  const s = String(sec ?? '').trim(), n = String(no ?? '').trim()
+  const n0 = secNumber(s)
+  const big = n0 ? `第${cnNumber(n0)}大题` : s
+  const small = n ? `第 ${n} 题` : ''
+  return [big, small].filter(Boolean).join(' · ')
+}

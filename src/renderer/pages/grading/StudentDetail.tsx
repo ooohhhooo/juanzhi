@@ -5,12 +5,13 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Check, FileText, Pencil, Trash2, Upload, X } from 'lucide-react'
 import type { StudentKpState } from '../../../shared/grading'
 import { Btn, EmptyState, Icon, Page } from '../../design'
+import { useSubject } from '../../subject/SubjectContext'
 import '../../design/page-library.css'
 import './grading.css'
 import { grading } from './gradingApi'
 import { gradeText, isBusy, plainErr, shortDate, STATUS_PLAIN, studentName } from './gradingText'
 import { useGradePapers, useGradingProgress, useStudents } from './useGrading'
-import { BusyBar, scoreText } from './StudentsPage'
+import { BusyBar, MovedBanner, scoreText } from './StudentsPage'
 import UploadModal from './UploadModal'
 
 const GROUPS: Array<{ key: StudentKpState['state']; title: string; hint: string }> = [
@@ -39,9 +40,10 @@ export default function StudentDetail() {
   const nav = useNavigate()
   const qc = useQueryClient()
   const { message, modal } = App.useApp()
+  const { subject, def } = useSubject()
   const { data: students = [], isLoading } = useStudents()
   const { data: papers = [] } = useGradePapers(sid)
-  const { data: kps = [] } = useQuery({ queryKey: ['grading', 'kp', sid], queryFn: () => grading.kpStates(sid) })
+  const { data: kps = [] } = useQuery({ queryKey: ['grading', 'kp', sid, subject], queryFn: () => grading.kpStates(sid, subject) })
   const prog = useGradingProgress()
   const [uploadOpen, setUploadOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
@@ -61,14 +63,14 @@ export default function StudentDetail() {
   }
   const remove = () => modal.confirm({
     title: `删除「${studentName(s)}」？`,
-    content: s.paperCount > 0 ? `会把这位学员的 ${s.paperCount} 份卷子（分析结果和照片）一起删掉，删了找不回来。` : '这位学员还没有卷子，直接删掉。',
+    content: s.allPaperCount > 0 ? `会把这位学员的 ${s.allPaperCount} 份卷子（英语、数学、语文都算，含分析结果和照片）一起删掉，删了找不回来。` : '这位学员还没有卷子，直接删掉。',
     okText: '删除', okType: 'danger', cancelText: '先不删', okButtonProps: { 'data-testid': 'grading-student-delete-ok' } as never,
     onOk: async () => { try { await grading.studentRemove(s.id); void refresh(); message.success('已删除'); nav('/students') } catch (e) { message.error(plainErr(e)) } }
   })
   const report = async () => {
     setReporting(true)
     try {
-      const x = await grading.renewalReport(s.id)
+      const x = await grading.renewalReport(s.id, subject)
       if (x.saved) message.success(x.path ? `续报报告已保存：${x.path}` : '续报报告已生成')
     } catch (e) { message.error(plainErr(e)) } finally { setReporting(false) }
   }
@@ -82,16 +84,17 @@ export default function StudentDetail() {
           <p className="ewb-lib-sub">{[s.name ? s.code : '', gradeText(s.grade), s.school, s.note].filter(Boolean).join(' · ') || '还没有填年级、学校'}</p>
         </div>
         <div className="ewb-lib-actions">
-          <Btn tone="primary" icon={Upload} onClick={() => setUploadOpen(true)} data-testid="grading-upload-btn">上传这位的卷子</Btn>
+          <Btn tone="primary" icon={Upload} onClick={() => setUploadOpen(true)} data-testid="grading-upload-btn">上传这位的{def.name}卷子</Btn>
           <Btn icon={FileText} onClick={report} loading={reporting} disabled={s.paperCount === 0} data-testid="grading-renewal">生成续报报告</Btn>
           <Btn tone="quiet" icon={Pencil} onClick={openEdit} data-testid="grading-student-edit">编辑信息</Btn>
           <Btn tone="danger" icon={Trash2} onClick={remove} data-testid="grading-student-delete">删除学员</Btn>
         </div>
       </header>
 
-      <h2 className="ewb-gr-h2">卷子</h2>
+      <MovedBanner studentId={s.id} />
+      <h2 className="ewb-gr-h2">{def.name}卷子</h2>
       {sorted.length === 0 ? (
-        <EmptyState inline title="还没有卷子" description="把家长发来的卷子照片拖进来就行。" action={<Btn tone="primary" icon={Upload} onClick={() => setUploadOpen(true)}>上传第一份</Btn>} />
+         <EmptyState inline title={`${def.name}还没有卷子`} description={s.allPaperCount > 0 ? `这位学员在别的学科有 ${s.allPaperCount} 份卷子，在左边栏顶部切换学科就能看到。` : '把家长发来的卷子照片拖进来就行。'} action={<Btn tone="primary" icon={Upload} onClick={() => setUploadOpen(true)}>上传第一份</Btn>} />
       ) : (
         <ol className="ewb-gr-timeline" data-testid="grading-timeline">
           {sorted.map(p => (
@@ -112,7 +115,7 @@ export default function StudentDetail() {
         </ol>
       )}
 
-      <h2 className="ewb-gr-h2">知识点的变化</h2>
+      <h2 className="ewb-gr-h2">{def.name}知识点的变化</h2>
       {kps.length === 0 ? <EmptyState inline title="还没有数据" description="传了卷子、分析完成后，这里会显示哪些知识点改正了、哪些还要加强。" /> : (
         <div className="ewb-gr-kpcols" data-testid="grading-kp-cols">
           {GROUPS.map(g => {

@@ -6,7 +6,23 @@ import { useNavigate } from 'react-router-dom'
 import type { CourseHit, GradeResult } from '../../../shared/grading'
 import { Btn, EmptyState, Icon } from '../../design'
 import { grading } from './gradingApi'
+import { parseExplain } from '../../../shared/grading'
 import { itemLabel, markKind, pct } from './gradingText'
+
+/** 错题讲解：错在哪儿 / 知识点考察 / 做题方法 三行带小标题，口诀大招单独一个框（没有口诀不显示）。老数据（一整段话）只显示「错在哪儿」 */
+export function ExplainBlock({ explain }: { explain: string }) {
+  const ex = parseExplain(explain)
+  if (!ex.wrongAt && !ex.kp && !ex.method && !ex.trick) return null
+  const rows: Array<[string, string, string]> = [['wrongAt', '错在哪儿', ex.wrongAt], ['kp', '知识点考察', ex.kp], ['method', '做题方法', ex.method]]
+  return (
+    <div className="ewb-gr-explain" data-testid="grading-explain">
+      {rows.filter(r => r[2]).map(([k, label, text]) => (
+        <p key={k} className="ewb-gr-explain__row" data-testid={`grading-explain-${k}`}><b>{label}</b><span>{text}</span></p>
+      ))}
+      {ex.trick && <div className="ewb-gr-trick" data-testid="grading-explain-trick"><b>★ 口诀大招</b><span>{ex.trick}</span></div>}
+    </div>
+  )
+}
 
 export const courseText = (c: CourseHit) => `${c.outlineName} · ${c.levelName} · ${c.lessonLabel} ${c.lessonTitle}`.trim()
 
@@ -51,7 +67,7 @@ export function WrongList({ r, focusId }: { r: GradeResult; focusId: number | nu
               <div><dt>孩子写的</dt><dd>{isNoAnswer(it.studentAnswer) ? '看不清' : it.studentAnswer}</dd></div>
               <div><dt>正确答案</dt><dd>{it.rightAnswer || (isNoAnswer(it.aiAnswer) ? '见讲解' : it.aiAnswer)}</dd></div>
             </dl>
-            {it.explain && <p className="ewb-gr-explain" data-testid="grading-explain">{it.explain}</p>}
+            <ExplainBlock explain={it.explain} />
             {kp && (
               <div className="ewb-gr-wrong__kp">
                 <span className="ewb-gr-dim">考的是</span> <b>{kp.kpName}</b>

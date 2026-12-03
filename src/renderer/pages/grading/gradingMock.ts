@@ -6,9 +6,9 @@ type G = Window['api']['grading']
 const course = (lesson: string, title: string): CourseHit => ({ outlineId: 'o1', outlineName: '示例英语课程', levelName: '3级', lessonLabel: lesson, lessonTitle: title })
 
 const students: Student[] = [
-  { id: 's1', code: '学员A001', name: '小宇', grade: 3, school: '实验小学', note: '', paperCount: 3, lastExamDate: '2026-11-20', createdAt: '2026-09-01' },
-  { id: 's2', code: '学员A002', name: '', grade: 4, school: '', note: '', paperCount: 1, lastExamDate: '2026-11-28', createdAt: '2026-10-01' },
-  { id: 's3', code: '学员A003', name: '朵朵', grade: 5, school: '', note: '', paperCount: 0, lastExamDate: null, createdAt: '2026-11-01' }
+  { id: 's1', code: '学员A001', name: '小宇', grade: 3, school: '实验小学', note: '', paperCount: 3, allPaperCount: 3, lastExamDate: '2026-11-20', createdAt: '2026-09-01' },
+  { id: 's2', code: '学员A002', name: '', grade: 4, school: '', note: '', paperCount: 1, allPaperCount: 1, lastExamDate: '2026-11-28', createdAt: '2026-10-01' },
+  { id: 's3', code: '学员A003', name: '朵朵', grade: 5, school: '', note: '', paperCount: 0, allPaperCount: 0, lastExamDate: null, createdAt: '2026-11-01' }
 ]
 
 const cnt = (right: number, wrong: number, pending: number) => ({ total: right + wrong + pending, right, wrong, half: 0, unknown: 0, pending })
@@ -68,7 +68,7 @@ export const mockGrading: G = {
   studentSave: async s => {
     const ex = students.find(x => x.id === s.id)
     if (ex) { Object.assign(ex, s); return ex }
-    const n: Student = { id: 's' + (students.length + 1), code: `学员A${String(students.length + 1).padStart(3, '0')}`, name: s.name ?? '', grade: s.grade ?? null, school: s.school ?? '', note: s.note ?? '', paperCount: 0, lastExamDate: null, createdAt: '2026-12-02' }
+    const n: Student = { id: 's' + (students.length + 1), code: `学员A${String(students.length + 1).padStart(3, '0')}`, name: s.name ?? '', grade: s.grade ?? null, school: s.school ?? '', note: s.note ?? '', paperCount: 0, allPaperCount: 0, lastExamDate: null, createdAt: '2026-12-02' }
     students.push(n); return n
   },
   studentRemove: async id => { const i = students.findIndex(s => s.id === id); if (i >= 0) students.splice(i, 1); return true },
@@ -94,6 +94,8 @@ export const mockGrading: G = {
   crop: async id => tiny(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="70"><rect width="480" height="70" fill="#fff" stroke="#ccc"/><text x="14" y="30" font-size="18" fill="#333">${id}. She ___ to school every day.</text><text x="14" y="56" font-size="18" fill="#c33">my answer: go</text></svg>`),
   exportParent: async () => ({ saved: true, path: '/tmp/家长版.docx' }),
   renewalReport: async () => ({ saved: true, path: '/tmp/续报报告.docx' }),
+  moved: async () => [],
+  movedDismiss: async () => true,
   overview: async (req): Promise<OverviewResult> => ({
     studentCount: req.studentIds?.length || 3, paperCount: 7, from: req.from ?? '2026-09-03', to: req.to ?? '2026-12-02',
     kps: [

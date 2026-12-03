@@ -1,5 +1,6 @@
 /** 批改卷分析的白话文案与小工具（纯函数）。界面上不出现内部状态名、知识点代码。 */
 import type { GradeItem, GradePaper, GradePaperStatus, ReviewReason, Student, Verdict } from '../../../shared/grading'
+import { itemTitle } from '../../../shared/grading'
 
 export const BUSY: GradePaperStatus[] = ['queued', 'preparing', 'reading', 'analyzing']
 export const isBusy = (s: GradePaperStatus) => BUSY.includes(s)
@@ -69,11 +70,9 @@ export function markKind(it: Pick<GradeItem, 'verdict' | 'source'>): MarkKind {
 
 export const MARK_LABEL: Record<MarkKind, string> = { right: '对', wrong: '错', unsure: '拿不准' }
 
-/** 题号白话：「第二大题 第 3 小题」→ 直接用卷面原样 */
+/** 题号白话：「第五大题 · 第 5 题」（规则在 shared/grading.ts 的 itemTitle，导出和续报报告共用） */
 export function itemLabel(it: Pick<GradeItem, 'sec' | 'no'>): string {
-  const sec = it.sec.trim(); const no = it.no.trim()
-  if (sec && no) return `${sec} 第 ${no} 题`
-  return no ? `第 ${no} 题` : sec || '这道题'
+  return itemTitle(it.sec, it.no) || '这道题'
 }
 
 /** 框的位置：约定 [x, y, 宽, 高]（0–1）；如果读出来明显是 [x1, y1, x2, y2]（右下角超出画面）就换算 */

@@ -3,6 +3,7 @@ import { App, Input, Modal, Segmented, Select } from 'antd'
 import { Images, Link2, Unlink, X } from 'lucide-react'
 import type { GradeBatchGroup, Student } from '../../../shared/grading'
 import { Btn, Icon } from '../../design'
+import { useSubject } from '../../subject/SubjectContext'
 import { grading } from './gradingApi'
 import { PHOTO_EXT, friendlyPathErr, plainErr, studentName, today } from './gradingText'
 import { useInvalidateGrading } from './useGrading'
@@ -57,6 +58,7 @@ export function matchStudent(hint: string, students: Student[]): string {
 
 export default function UploadModal({ open, onClose, students, initialFiles, initialStudentId }: { open: boolean; onClose: () => void; students: Student[]; initialFiles?: File[]; initialStudentId?: string }) {
   const { message } = App.useApp()
+  const { subject, def } = useSubject()
   const refresh = useInvalidateGrading()
   const [mode, setMode] = useState<'one' | 'many'>('one')
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -152,7 +154,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
   const created = useRef(new Set<string>())
   const dropEmptyNew = async () => {
     for (const id of created.current) {
-      try { if (!(await grading.papers(id)).length) await grading.studentRemove(id) } catch { /* 清不掉就留着，不影响上传结果 */ }
+      try { if (!(await grading.papers(id, subject)).length) await grading.studentRemove(id) } catch { /* 清不掉就留着，不影响上传结果 */ }
     }
     created.current.clear()
     void refresh()
@@ -175,7 +177,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
       const cache = new Map<string, string>()
       if (mode === 'one') {
         const studentId = await ensureStudent(who, cache)
-        await grading.upload({ studentId, photos: photos.map(p => p.path), title: title.trim() || undefined, examDate: date || undefined })
+        await grading.upload({ studentId, photos: photos.map(p => p.path), title: title.trim() || undefined, examDate: date || undefined, subject })
         message.success('已加入分析，几分钟后就能看结果，可以接着传下一份')
       } else {
         const req: GradeBatchGroup[] = []
@@ -183,7 +185,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
           const id = await ensureStudent(g[0].who, cache)
           req.push({ studentId: id, photos: g.map(p => p.path), title: title.trim() || undefined, examDate: date || undefined })
         }
-        const res = await grading.uploadBatch({ groups: req })
+        const res = await grading.uploadBatch({ groups: req, subject })
         if (res.errors?.length) message.warning(`已加入分析 ${res.paperIds.length} 份，有 ${res.errors.length} 份没加进去：${res.errors.slice(0, 5).map(friendlyPathErr).join('；')}`, 8)
         else message.success(`已加入分析：${req.length} 份卷子，可以接着做别的`)
       }
@@ -208,7 +210,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
   )
 
   return (
-    <Modal open={open} onCancel={busy ? undefined : onClose} destroyOnHidden width={760} title="上传批改过的卷子" data-testid="grading-upload-modal"
+    <Modal open={open} onCancel={busy ? undefined : onClose} destroyOnHidden width={760} title={`上传批改过的${def.name}卷子`} data-testid="grading-upload-modal"
       footer={[
         <Btn key="c" onClick={onClose} disabled={busy} data-testid="grading-upload-cancel">取消</Btn>,
         <Btn key="o" tone="primary" onClick={submit} disabled={!canSubmit} loading={busy} data-testid="grading-upload-submit">
@@ -216,6 +218,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
         </Btn>
       ]}>
       <div className="ewb-gr-modal">
+        <p className="ewb-gr-dim" data-testid="grading-upload-subject">这次传的是{def.name}卷子。要传别的学科，先在左边栏顶部切换学科。</p>
         <Segmented block value={mode} onChange={v => setMode(v as 'one' | 'many')} data-testid="grading-upload-mode"
           options={[{ value: 'one', label: '一份卷子' }, { value: 'many', label: '一次传很多份' }]} />
 

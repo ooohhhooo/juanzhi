@@ -119,6 +119,10 @@ import ma_p5_course_advice_system from './prompts/p5_course_advice.math.system.t
 import ma_p5_course_advice_user from './prompts/p5_course_advice.math.user.txt?raw'
 import ma_p5_course_hint_system from './prompts/p5_course_hint.math.system.txt?raw'
 import ma_p5_course_hint_user from './prompts/p5_course_hint.math.user.txt?raw'
+import ma_p8_strip_system from './prompts/p8_grade_strip.math.system.txt?raw'
+import ma_p8_strip_user from './prompts/p8_grade_strip.math.user.txt?raw'
+import cn_p8_strip_system from './prompts/p8_grade_strip.chinese.system.txt?raw'
+import cn_p8_strip_user from './prompts/p8_grade_strip.chinese.user.txt?raw'
 
 /** 内置提示词的版本号；改了资源文件就要同步提升，并在交付说明里记一笔 */
 export const PROMPT_DEFAULT_VERSION = 'v2.0'
@@ -182,6 +186,7 @@ const DEFAULTS: Record<string, string> = {
   'chinese:p5_course_match.system': trimEnd(cn_p5_course_match_system), 'chinese:p5_course_match.user': trimEnd(cn_p5_course_match_user),
   'chinese:p5_course_advice.system': trimEnd(cn_p5_course_advice_system), 'chinese:p5_course_advice.user': trimEnd(cn_p5_course_advice_user),
   'chinese:p5_course_hint.system': trimEnd(cn_p5_course_hint_system), 'chinese:p5_course_hint.user': trimEnd(cn_p5_course_hint_user),
+  'chinese:p8_grade_strip.system': trimEnd(cn_p8_strip_system), 'chinese:p8_grade_strip.user': trimEnd(cn_p8_strip_user),
   // ───── 数学（docs/prompts/v7-数学.md） ─────
   'math:p1_text.system': trimEnd(ma_p1_text_system), 'math:p1_text.user': trimEnd(ma_p1_text_user),
   'math:p1_vision.system': trimEnd(ma_p1_vision_system), 'math:p1_vision.user': trimEnd(ma_p1_vision_user),
@@ -197,7 +202,8 @@ const DEFAULTS: Record<string, string> = {
   'math:p5_course_cols.system': trimEnd(ma_p5_course_cols_system), 'math:p5_course_cols.user': trimEnd(ma_p5_course_cols_user),
   'math:p5_course_match.system': trimEnd(ma_p5_course_match_system), 'math:p5_course_match.user': trimEnd(ma_p5_course_match_user),
   'math:p5_course_advice.system': trimEnd(ma_p5_course_advice_system), 'math:p5_course_advice.user': trimEnd(ma_p5_course_advice_user),
-  'math:p5_course_hint.system': trimEnd(ma_p5_course_hint_system), 'math:p5_course_hint.user': trimEnd(ma_p5_course_hint_user)
+  'math:p5_course_hint.system': trimEnd(ma_p5_course_hint_system), 'math:p5_course_hint.user': trimEnd(ma_p5_course_hint_user),
+  'math:p8_grade_strip.system': trimEnd(ma_p8_strip_system), 'math:p8_grade_strip.user': trimEnd(ma_p8_strip_user)
 }
 
 const TITLES: Record<PromptId, string> = {

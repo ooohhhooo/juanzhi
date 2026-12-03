@@ -39,5 +39,7 @@ export const grading: G = {
   crop: call('crop'),
   exportParent: call('exportParent'),
   renewalReport: call('renewalReport'),
+  moved: call('moved'),
+  movedDismiss: call('movedDismiss'),
   overview: call('overview')
 }

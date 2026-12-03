@@ -1,10 +1,12 @@
-import React, { useState } from 'react'
-import { App, Input, Modal, Skeleton, Tabs } from 'antd'
+import React, { useEffect, useState } from 'react'
+import { App, Input, Modal, Select, Skeleton, Tabs } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Check, FileText, Image as ImageIcon, Pencil, RotateCw, Trash2, X, HelpCircle } from 'lucide-react'
 import type { GradeResult } from '../../../shared/grading'
 import { Btn, EmptyState, Icon, Page } from '../../design'
+import { useSubject } from '../../subject/SubjectContext'
+import { SUBJECT_IDS, SUBJECTS, asSubject } from '../../../shared/subject'
 import '../../design/page-library.css'
 import './grading.css'
 import { grading } from './gradingApi'
@@ -21,6 +23,8 @@ export default function ResultPage() {
   const qc = useQueryClient()
   const { message, modal } = App.useApp()
   const prog = useGradingProgress()
+  const { subject } = useSubject()
+  const [eSubject, setESubject] = useState<string>('english')
   const [tab, setTab] = useState('wrong')
   const [reviewOpen, setReviewOpen] = useState(false)
   const [focusId, setFocusId] = useState<number | null>(null)
@@ -35,12 +39,19 @@ export default function ResultPage() {
     queryKey: ['grading', 'result', pid], queryFn: () => grading.result(pid),
     refetchInterval: q => (q.state.data && isBusy(q.state.data.paper.status) ? 2500 : false)
   })
+  // 正在看的卷子不是当前学科（切了学科）：回到学员档案，不继续显示别的学科的内容
+  const paperSubject = r?.paper.subject
+  const studentIdOf = r?.student.id
+  useEffect(() => {
+    if (paperSubject && paperSubject !== subject) nav(`/students/${sid || studentIdOf || ''}`, { replace: true })
+  }, [paperSubject, subject])  // eslint-disable-line react-hooks/exhaustive-deps
   const setResult = (x: GradeResult) => { qc.setQueryData(['grading', 'result', pid], x); void qc.invalidateQueries({ queryKey: ['grading'], predicate: q => q.queryKey[1] !== 'result' }) }
 
   if (isLoading) return <Page className="ewb-gr-page"><Skeleton active /></Page>
   if (error || !r) return <Page className="ewb-gr-page"><EmptyState title="没找到这份卷子" description="可能已经被删除了。" action={<Btn onClick={() => nav('/students')}>回到学员</Btn>} /></Page>
 
   const { paper, student } = r
+  if (paper.subject !== subject) return <Page className="ewb-gr-page"><Skeleton active /></Page>
   const pending = r.items.filter(i => i.source === 'pending')
   const busy = isBusy(paper.status)
   const failed = paper.status === 'failed'
@@ -86,9 +97,28 @@ export default function ResultPage() {
     okButtonProps: { 'data-testid': 'grading-delete-ok' } as never,
     onOk: async () => { try { await grading.paperRemove(pid); void qc.invalidateQueries({ queryKey: ['grading'] }); message.success('已删除'); back() } catch (e) { message.error(plainErr(e)) } }
   })
-  const openEdit = () => { setETitle(paper.title); setEDate(paper.examDate); setEScore(paper.scoreWritten ?? ''); setEditOpen(true) }
-  const saveEdit = async () => {
-    try { await grading.paperUpdate(pid, { title: eTitle.trim(), examDate: eDate, scoreWritten: eScore.trim() || null }); setEditOpen(false); void qc.invalidateQueries({ queryKey: ['grading'] }) } catch (e) { message.error(plainErr(e)) }
+  const openEdit = () => { setESubject(paper.subject); setETitle(paper.title); setEDate(paper.examDate); setEScore(paper.scoreWritten ?? ''); setEditOpen(true) }
+  const saveFields = async (changeSubject: boolean) => {
+    try {
+      await grading.paperUpdate(pid, { title: eTitle.trim(), examDate: eDate, scoreWritten: eScore.trim() || null, ...(changeSubject ? { subject: eSubject } : {}) })
+      setEditOpen(false)
+      // 改了学科：按新学科把照片整份重新读一遍（上一科读出的题和知识点不能留）
+      if (changeSubject) {
+        await grading.retry(pid, { reread: true })
+        message.success(`已改成${SUBJECTS[asSubject(eSubject)].name}卷子，正在重新识别，几分钟后在「${SUBJECTS[asSubject(eSubject)].name}」下就能看到`, 6)
+      }
+      void qc.invalidateQueries({ queryKey: ['grading'] })
+    } catch (e) { message.error(plainErr(e)) }
+  }
+  const saveEdit = () => {
+    if (eSubject === paper.subject) return saveFields(false)
+    const to = SUBJECTS[asSubject(eSubject)].name
+    modal.confirm({
+      title: `把这份卷子改成${to}卷子？`,
+      content: `改了以后，这份卷子会按${to}重新识别：读出的题、你点过的对错都会清掉重来，要几分钟。改好后它会出现在「${to}」下面，现在这个学科下就看不到它了。`,
+      okText: `改成${to}并重新识别`, cancelText: '先不改', okButtonProps: { 'data-testid': 'grading-subject-ok' } as never,
+      onOk: () => saveFields(true)
+    })
   }
 
   const bulkable = pending.filter(i => suggestOf(i))
@@ -137,7 +167,7 @@ export default function ResultPage() {
         <div className="ewb-lib-actions">
           <Btn icon={FileText} onClick={() => doExport('docx')} loading={busyOp === 'docx'} disabled={busy || failed} data-testid="grading-export-docx">导出家长版（Word）</Btn>
           <Btn icon={ImageIcon} onClick={() => doExport('png')} loading={busyOp === 'png'} disabled={busy || failed} data-testid="grading-export-png">导出图片</Btn>
-          <Btn tone="quiet" icon={Pencil} onClick={openEdit} data-testid="grading-edit">改名称和日期</Btn>
+          <Btn tone="quiet" icon={Pencil} onClick={openEdit} data-testid="grading-edit">改名称、日期和学科</Btn>
           <Btn tone="quiet" icon={RotateCw} onClick={doRetry} disabled={busy} data-testid="grading-retry">重新分析</Btn>
           <Btn tone="danger" icon={Trash2} onClick={doDelete} data-testid="grading-delete">删除</Btn>
         </div>
@@ -167,7 +197,7 @@ export default function ResultPage() {
               <li className="ewb-gr-chip ewb-gr-chip--unsure" data-testid="grading-count-unsure"><Icon as={HelpCircle} size={13} />拿不准 {Math.max(c.pending, c.unknown)} 题</li>
             </ul>
             {r.summary && <p className="ewb-gr-sum__text" data-testid="grading-summary-text">{r.summary}</p>}
-            {!scoreText(paper.scoreWritten) && <p className="ewb-gr-dim" data-testid="grading-score-missing">卷面分数没读到，可以点「改名称和日期」手动填。</p>}
+            {!scoreText(paper.scoreWritten) && <p className="ewb-gr-dim" data-testid="grading-score-missing">卷面分数没读到，可以点「改名称、日期和学科」手动填。</p>}
             {r.notice && <p className="ewb-gr-dim" data-testid="grading-notice">{r.notice}。</p>}
             {paper.photoSmall && <p className="ewb-gr-dim" data-testid="grading-small-note">这张照片比较小，有 {pending.filter(i => i.reviewReason === 'photo_small').length} 道题老师的批改看得不太清，请对着照片确认一下（大多数点「照读到的批改」就行）。</p>}
           </section>
@@ -201,10 +231,13 @@ export default function ResultPage() {
           <p className="ewb-gr-dim">把读出的题全部清掉，包括你点过的对错，再花一次读图的钱，整份重来。</p>
         </div>
       </Modal>
-      <Modal open={editOpen} title="改考试名称、日期和卷面分数" onCancel={() => setEditOpen(false)} onOk={saveEdit} okText="保存" cancelText="取消" destroyOnHidden data-testid="grading-edit-modal">
+      <Modal open={editOpen} title="改考试名称、日期、学科和卷面分数" onCancel={() => setEditOpen(false)} onOk={saveEdit} okText="保存" cancelText="取消" destroyOnHidden data-testid="grading-edit-modal">
         <div className="ewb-gr-fields ewb-gr-fields--col">
           <Input value={eTitle} onChange={e => setETitle(e.target.value)} placeholder="考试名称，如 期中测试" maxLength={40} data-testid="grading-edit-title" />
           <Input type="date" value={eDate} onChange={e => setEDate(e.target.value)} aria-label="考试日期" data-testid="grading-edit-date" />
+          <Select value={eSubject} onChange={setESubject} disabled={busy} aria-label="学科" data-testid="grading-edit-subject"
+            options={SUBJECT_IDS.map(id => ({ value: id, label: `${SUBJECTS[id].name}卷子` }))} />
+          {busy && <p className="ewb-gr-dim">卷子还在处理中，处理完才能改学科。</p>}
           <Input value={eScore} onChange={e => setEScore(e.target.value)} placeholder="卷面分数（老师写的总分，如 92 或 A+，没有就留空）" maxLength={20} aria-label="卷面分数" data-testid="grading-edit-score" />
         </div>
       </Modal>

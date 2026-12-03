@@ -8,7 +8,9 @@ import crypto from 'node:crypto'
 import { getDb, getDataDir } from '../db'
 import type { CourseHit, GradeItem, GradePaper, GradePaperStatus, GradeResult, Student, Verdict } from '../../shared/grading'
 import { SMALL_PAGE_SIDE, inferRightAnswer, isValidYmd } from '../../shared/grading'
-import { countItems, nameForDisplay, nextStudentCode } from './student-code'
+import { nameForDisplay, nextStudentCode } from './student-code'
+import { getStudentQ, kpRowsAllQ, kpRowsOfStudentQ, listPapersQ, listStudentsQ, paperOfQ } from './queries'
+import { asSubject } from '../../shared/subject'
 import { buildCourseMap } from './course-hit'
 
 void SMALL_PAGE_SIDE
@@ -24,22 +26,10 @@ const today = (): string => {
 
 // ───────────────────────── 学员 ─────────────────────────
 
-const studentOf = (r: any): Student => ({
-  id: r.id, code: r.code, name: r.name, grade: r.grade ?? null, school: r.school, note: r.note,
-  paperCount: Number(r.paper_count ?? 0), lastExamDate: r.last_exam ?? null, createdAt: r.created_at
-})
+export function listStudents(subject?: string): Student[] { return listStudentsQ(getDb(), subject) }
 
-const STUDENT_SQL = `SELECT s.*, (SELECT COUNT(*) FROM grade_papers p WHERE p.student_id = s.id) AS paper_count,
-  (SELECT MAX(exam_date) FROM grade_papers p WHERE p.student_id = s.id) AS last_exam FROM students s`
-
-export function listStudents(): Student[] {
-  return (getDb().prepare(`${STUDENT_SQL} ORDER BY s.created_at DESC, s.code DESC`).all() as any[]).map(studentOf)
-}
-
-export function getStudent(id: string): Student | null {
-  const r = getDb().prepare(`${STUDENT_SQL} WHERE s.id = ?`).get(id)
-  return r ? studentOf(r) : null
-}
+/** 不传学科时 paperCount 是三科合计 */
+export function getStudent(id: string, subject?: string): Student | null { return getStudentQ(getDb(), id, subject) }
 
 export interface StudentInput { id?: string; code?: string; name?: string; grade?: number | null; school?: string; note?: string }
 
@@ -79,15 +69,7 @@ export function rmPaperFiles(paperId: string): void {
   try { fs.rmSync(gradingDir(paperId), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch (e) { console.warn(`[grading] 清理文件失败: ${(e as Error).message}`) }
 }
 
-function paperOf(r: any, items?: Array<Pick<GradeItem, 'verdict' | 'source'>>): GradePaper {
-  const its = items ?? (getDb().prepare('SELECT verdict, source FROM grade_items WHERE paper_id = ?').all(r.id) as any[])
-  return {
-    id: r.id, studentId: r.student_id, subject: r.subject, title: r.title, examDate: r.exam_date, grade: r.grade ?? null,
-    semester: r.semester === '上' || r.semester === '下' ? r.semester : null,
-    scoreWritten: r.score_written ?? null, fullScore: r.full_score ?? null, status: r.status as GradePaperStatus, statusText: r.status_text,
-    photoCount: r.photo_count, photoSmall: !!r.photo_small, counts: countItems(its), createdAt: r.created_at, nameHint: r.name_hint ?? ''
-  }
-}
+const paperOf = (r: any, items?: Array<Pick<GradeItem, 'verdict' | 'source'>>): GradePaper => paperOfQ(getDb(), r, items)
 
 export function createPaper(o: { studentId: string; subject?: string; title?: string; examDate?: string; photoCount: number }): string {
   const st = getStudent(o.studentId)
@@ -95,7 +77,7 @@ export function createPaper(o: { studentId: string; subject?: string; title?: st
   if (o.examDate && !isValidYmd(o.examDate)) throw new Error('考试日期格式不对，应该是 2026-12-02 这样')
   const id = crypto.randomUUID()
   getDb().prepare(`INSERT INTO grade_papers (id, student_id, subject, title, exam_date, grade, status, status_text, photo_count) VALUES (?, ?, ?, ?, ?, ?, 'queued', '排队中', ?)`)
-    .run(id, o.studentId, o.subject || 'english', (o.title ?? '').trim(), o.examDate || today(), st.grade, o.photoCount)
+    .run(id, o.studentId, asSubject(o.subject), (o.title ?? '').trim(), o.examDate || today(), st.grade, o.photoCount)
   return id
 }
 
@@ -113,25 +95,13 @@ export function getPaper(id: string): GradePaper | null {
   return r ? paperOf(r) : null
 }
 
-export function listPapers(studentId?: string): GradePaper[] {
-  const rows = (studentId
-    ? getDb().prepare('SELECT * FROM grade_papers WHERE student_id = ? ORDER BY created_at DESC, id').all(studentId)
-    : getDb().prepare('SELECT * FROM grade_papers ORDER BY created_at DESC, id').all()) as any[]
-  // 一次取全部题的对错，避免每份卷子查一次
-  const byPaper = new Map<string, Array<{ verdict: Verdict; source: GradeItem['source'] }>>()
-  for (const r of getDb().prepare('SELECT paper_id, verdict, source FROM grade_items').all() as any[]) {
-    const a = byPaper.get(r.paper_id) ?? []
-    a.push({ verdict: r.verdict, source: r.source })
-    byPaper.set(r.paper_id, a)
-  }
-  return rows.map(r => paperOf(r, byPaper.get(r.id) ?? []))
-}
+export function listPapers(studentId?: string, subject?: string): GradePaper[] { return listPapersQ(getDb(), studentId, subject) }
 
 export function setPaperStatus(id: string, status: GradePaperStatus, text: string): void {
   getDb().prepare("UPDATE grade_papers SET status = ?, status_text = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(status, text, id)
 }
 
-export function updatePaperFields(id: string, patch: { title?: string; examDate?: string; grade?: number | null; semester?: '上' | '下' | null; scoreWritten?: string | null; fullScore?: number | null; photoSmall?: boolean; nameHint?: string }): void {
+export function updatePaperFields(id: string, patch: { title?: string; examDate?: string; grade?: number | null; semester?: '上' | '下' | null; subject?: string; scoreWritten?: string | null; fullScore?: number | null; photoSmall?: boolean; nameHint?: string }): void {
   const sets: string[] = [], vals: any[] = []
   const add = (col: string, v: unknown) => { sets.push(`${col} = ?`); vals.push(v) }
   if (patch.title !== undefined) add('title', patch.title.trim().slice(0, 80))
@@ -139,6 +109,7 @@ export function updatePaperFields(id: string, patch: { title?: string; examDate?
     if (!isValidYmd(patch.examDate)) throw new Error('考试日期格式不对，应该是 2026-12-02 这样')
     add('exam_date', patch.examDate)
   }
+  if (patch.subject !== undefined) add('subject', asSubject(patch.subject))
   if (patch.grade !== undefined) add('grade', patch.grade)
   if (patch.semester !== undefined) add('semester', patch.semester)
   if (patch.scoreWritten !== undefined) add('score_written', patch.scoreWritten)
@@ -255,19 +226,8 @@ export function getResult(paperId: string): GradeResult {
 
 // ───────────────────────── 知识点状态 / 总览用的行 ─────────────────────────
 
-export function kpRowsOfStudent(studentId: string): Array<{ paperId: string; examDate: string; kp: string; verdict: Verdict }> {
-  return (getDb().prepare(`SELECT p.id AS paperId, p.exam_date AS examDate, i.kp_main AS kp, i.verdict AS verdict FROM grade_items i JOIN grade_papers p ON p.id = i.paper_id
-    WHERE p.student_id = ? AND i.kp_main <> '' AND p.status IN ('review', 'done')`).all(studentId) as any[])
-}
-
-export function kpRowsAll(studentIds: string[] | undefined, from: string, to: string): Array<{ studentId: string; paperId: string; examDate: string; kp: string; verdict: Verdict }> {
-  // 卷子数、学员数不能依赖题目有知识点：没标出知识点的题、一道题都没有的卷子也留一行（kp 为空，computeOverview 里只算卷子数、不算知识点）
-  const rows = getDb().prepare(`SELECT p.student_id AS studentId, p.id AS paperId, p.exam_date AS examDate, COALESCE(i.kp_main, '') AS kp, COALESCE(i.verdict, 'unknown') AS verdict
-    FROM grade_papers p LEFT JOIN grade_items i ON i.paper_id = p.id
-    WHERE p.status IN ('review', 'done') AND p.exam_date >= ? AND p.exam_date <= ?`).all(from, to) as any[]
-  const set = studentIds && studentIds.length ? new Set(studentIds) : null
-  return set ? rows.filter(r => set.has(r.studentId)) : rows
-}
+export const kpRowsOfStudent = (studentId: string, subject?: string) => kpRowsOfStudentQ(getDb(), studentId, subject)
+export const kpRowsAll = (studentIds: string[] | undefined, from: string, to: string, subject?: string) => kpRowsAllQ(getDb(), studentIds, from, to, subject)
 
 export function kpInfoMap(): Map<string, { name: string; plain: string }> {
   const m = new Map<string, { name: string; plain: string }>()
@@ -281,3 +241,51 @@ export function studentName(id: string): string {
 
 /** 一个学员的课程对标显示用（占位导出类型，避免 C 的类型改动影响这里） */
 export type { CourseHit }
+
+
+// ───────────────────────── 自动换学科 ─────────────────────────
+
+const fixedFile = (paperId: string): string => path.join(gradingDir(paperId), 'subject-fixed.txt')
+/** 老师手动改过这份卷子的学科：之后重新识别不再自动改 */
+export function markSubjectFixed(paperId: string): void {
+  try { fs.mkdirSync(gradingDir(paperId), { recursive: true }); fs.writeFileSync(fixedFile(paperId), '1') } catch { /* 写不进去只是之后可能被自动改回，不影响使用 */ }
+  const m = readMoved()
+  if (m[paperId]) { delete m[paperId]; writeMoved(m) }
+}
+export const isSubjectFixed = (paperId: string): boolean => fs.existsSync(fixedFile(paperId))
+
+const MOVED_KEY = 'grading_moved'
+type MovedMap = Record<string, { from: string; to: string }>
+function readMoved(): MovedMap {
+  try {
+    const row = getDb().prepare('SELECT value_json FROM settings WHERE key = ?').get(MOVED_KEY) as { value_json: string } | undefined
+    const j = row ? JSON.parse(row.value_json) : {}
+    return j && typeof j === 'object' && !Array.isArray(j) ? j : {}
+  } catch { return {} }
+}
+const writeMoved = (m: MovedMap): void => { getDb().prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)').run(MOVED_KEY, JSON.stringify(m)) }
+
+/** 记一笔：这份卷子是在 from 学科下传的，认出来是 to 学科，已经放到 to 里（界面提示老师「有 N 份放到了语文」，点掉后不再提示） */
+export function markMoved(paperId: string, from: string, to: string): void {
+  const m = readMoved()
+  m[paperId] = { from, to }
+  writeMoved(m)
+}
+/** 在 subject 学科下传、被放到别的学科、老师还没点掉提示的卷子 */
+export function listMovedFrom(subject: string): Array<{ paperId: string; studentId: string; from: string; to: string }> {
+  const m = readMoved()
+  const out: Array<{ paperId: string; studentId: string; from: string; to: string }> = []
+  for (const [paperId, v] of Object.entries(m)) {
+    if (v.from !== subject) continue
+    const row = getPaperRow(paperId)
+    if (!row || row.subject !== v.to) continue   // 卷子删了、或老师后来又改了学科：不再提示
+    out.push({ paperId, studentId: row.student_id, from: v.from, to: v.to })
+  }
+  return out
+}
+export function dismissMoved(paperIds: string[]): void {
+  const m = readMoved()
+  let changed = false
+  for (const id of paperIds) if (m[id]) { delete m[id]; changed = true }
+  if (changed) writeMoved(m)
+}

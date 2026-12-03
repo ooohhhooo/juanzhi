@@ -9,9 +9,10 @@ import { notifyDataChanged } from '../events'
 import { isPathAllowed } from '../allowedPaths'
 import { getMainWindow } from '../window'
 import { isValidYmd } from '../../shared/grading'
+import { SUBJECT_IDS, asSubject } from '../../shared/subject'
 import type { CourseHit, GradeItem, GradeResult, GradeReviewResult, OverviewResult } from '../../shared/grading'
 import {
-  getItem, getPaper, getResult, getStudent, kpInfoMap, kpRowsAll, kpRowsOfStudent, listPapers, listStudents, removeStudent, saveStudent, setHumanVerdict, updatePaperFields
+  dismissMoved, getItem, getPaper, listMovedFrom, markSubjectFixed, getResult, getStudent, kpInfoMap, kpRowsAll, kpRowsOfStudent, listPapers, listStudents, removeStudent, saveStudent, setHumanVerdict, updatePaperFields
 } from '../grading/store'
 import { cancelGrading, isGradingActive, removeGradingPaper, retryGrading, uploadGradeBatch, uploadGradePaper } from '../grading/queue'
 import { cropItem, finishStatus, pageFile, readNameHint, refreshPaperTexts } from '../grading/pipeline'
@@ -20,6 +21,8 @@ import { courseHitsFor } from '../grading/course-hit'
 import { exportParentDocx, exportParentPng, exportRenewalDocx } from '../grading/export'
 
 const Id = z.string().min(1).max(64)
+/** 学科：只认 SUBJECT_IDS；老调用没传就按英语 */
+const Subject = z.enum(SUBJECT_IDS)
 const Verdict = z.enum(['right', 'wrong', 'half', 'unknown'])
 const Date10 = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidYmd, '日期不存在')
 
@@ -29,21 +32,21 @@ const StudentSchema = z.object({
 })
 const UploadSchema = z.object({
   studentId: Id, photos: z.array(z.string().min(1).max(4096)).min(1).max(6),
-  title: z.string().max(80).optional(), examDate: Date10.optional(), subject: z.string().max(20).optional()
+  title: z.string().max(80).optional(), examDate: Date10.optional(), subject: Subject.optional()
 })
 const BatchSchema = z.object({
   groups: z.array(z.object({
     studentId: Id.optional(), newStudentName: z.string().max(40).optional(), photos: z.array(z.string().min(1).max(4096)).min(1).max(6),
     title: z.string().max(80).optional(), examDate: Date10.optional()
   })).min(1).max(100),
-  subject: z.string().max(20).optional()
+  subject: Subject.optional()
 })
 const ReviewSchema = z.array(z.object({ itemId: z.number().int().positive(), verdict: Verdict })).min(1).max(500)
 const PatchSchema = z.object({
   title: z.string().max(80).optional(), examDate: Date10.optional(), grade: z.number().int().min(1).max(12).nullable().optional(),
-  semester: z.enum(['上', '下']).nullable().optional(), scoreWritten: z.string().max(20).nullable().optional(), fullScore: z.number().min(0).max(1000).nullable().optional()
+  semester: z.enum(['上', '下']).nullable().optional(), scoreWritten: z.string().max(20).nullable().optional(), fullScore: z.number().min(0).max(1000).nullable().optional(), subject: Subject.optional()
 })
-const OverviewSchema = z.object({ studentIds: z.array(Id).max(500).optional(), from: Date10.optional(), to: Date10.optional() })
+const OverviewSchema = z.object({ studentIds: z.array(Id).max(500).optional(), from: Date10.optional(), to: Date10.optional(), subject: Subject.optional() })
 
 const ymd = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const addDays = (s: string, n: number): string => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return ymd(d) }
@@ -51,21 +54,17 @@ const daysBetween = (a: string, b: string): number => Math.round((new Date(`${b}
 const safeName = (s: string): string => s.replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)
 
 /** 学情总览：默认最近 90 天，和前 90 天比；取数时把「前一段」的行也带上，由 computeOverview 按范围长度分开算 */
-export function buildOverview(req: { studentIds?: string[]; from?: string; to?: string }): OverviewResult {
+export function buildOverview(req: { studentIds?: string[]; from?: string; to?: string; subject?: string }): OverviewResult {
+  const subject = asSubject(req.subject)
   const to = req.to ?? ymd(new Date())
   const from = req.from ?? addDays(to, -90)
   if (from > to) throw new Error('开始日期不能晚于结束日期')
   const span = Math.max(1, daysBetween(from, to) + 1)
-  const rows = kpRowsAll(req.studentIds, addDays(from, -span), to)
+  const rows = kpRowsAll(req.studentIds, addDays(from, -span), to, subject)
   const db = getDb()
-  const subjects = (db.prepare('SELECT DISTINCT subject FROM grade_papers').all() as any[]).map(r => String(r.subject))
-  // 知识点 → 机构课程：按卷子出现过的学科依次查，先查到的为准
+  // 知识点 → 机构课程：只按当前学科查
   const courses = (kps: string[]): Map<string, CourseHit[]> => {
-    const out = new Map<string, CourseHit[]>()
-    for (const subject of subjects.length ? subjects : ['english']) {
-      try { for (const [kp, hits] of courseHitsFor(db, kps, subject)) if (hits.length && !out.has(kp)) out.set(kp, hits) } catch (e) { console.warn(`[grading] 总览对应课程失败: ${(e as Error).message}`) }
-    }
-    return out
+    try { return courseHitsFor(db, kps, subject) } catch (e) { console.warn(`[grading] 总览对应课程失败: ${(e as Error).message}`); return new Map() }
   }
   return computeOverview(rows, kpInfoMap(), { from, to }, courses)
 }
@@ -79,7 +78,7 @@ async function pickSave(title: string, defaultName: string, ext: 'docx' | 'png')
 }
 
 export function registerGradingIpc(): void {
-  ipcMain.handle('grading:students', async () => listStudents())
+  ipcMain.handle('grading:students', async (_e, rawSubject?: unknown) => listStudents(asSubject(rawSubject)))
 
   ipcMain.handle('grading:studentSave', async (_e, raw: unknown) => {
     const s = saveStudent(StudentSchema.parse(raw))
@@ -108,7 +107,7 @@ export function registerGradingIpc(): void {
     return { nameHint: await readNameHint(p) }
   })
 
-  ipcMain.handle('grading:papers', async (_e, rawStudentId?: unknown) => listPapers(rawStudentId == null ? undefined : Id.parse(rawStudentId)))
+  ipcMain.handle('grading:papers', async (_e, rawStudentId?: unknown, rawSubject?: unknown) => listPapers(rawStudentId == null ? undefined : Id.parse(rawStudentId), asSubject(rawSubject)))
 
   ipcMain.handle('grading:result', async (_e, rawId: unknown): Promise<GradeResult> => getResult(Id.parse(rawId)))
 
@@ -141,8 +140,12 @@ export function registerGradingIpc(): void {
 
   ipcMain.handle('grading:paperUpdate', async (_e, rawId: unknown, rawPatch: unknown) => {
     const id = Id.parse(rawId)
-    if (!getPaper(id)) throw new Error('找不到这份卷子')
-    updatePaperFields(id, PatchSchema.parse(rawPatch))
+    const cur = getPaper(id)
+    if (!cur) throw new Error('找不到这份卷子')
+    const patch = PatchSchema.parse(rawPatch)
+    if (patch.subject && patch.subject !== cur.subject && isGradingActive(id)) throw new Error('这份卷子还在处理中，处理完再改学科')
+    updatePaperFields(id, patch)
+    if (patch.subject && patch.subject !== cur.subject) markSubjectFixed(id)   // 老师亲自改的，之后重新识别不再自动改
     notifyDataChanged('grading')
     return getPaper(id)
   })
@@ -158,10 +161,10 @@ export function registerGradingIpc(): void {
     return true
   })
 
-  ipcMain.handle('grading:kpStates', async (_e, rawId: unknown) => {
+  ipcMain.handle('grading:kpStates', async (_e, rawId: unknown, rawSubject?: unknown) => {
     const id = Id.parse(rawId)
     if (!getStudent(id)) throw new Error('找不到这个学员')
-    return computeKpStates(kpRowsOfStudent(id), kpInfoMap())
+    return computeKpStates(kpRowsOfStudent(id, asSubject(rawSubject)), kpInfoMap())
   })
 
   ipcMain.handle('grading:pageImage', async (_e, rawId: unknown, rawPhoto: unknown, rawPage: unknown) => {
@@ -188,17 +191,22 @@ export function registerGradingIpc(): void {
     return { saved: true, path: file }
   })
 
-  ipcMain.handle('grading:renewalReport', async (_e, rawId: unknown) => {
+  ipcMain.handle('grading:renewalReport', async (_e, rawId: unknown, rawSubject?: unknown) => {
     const id = Id.parse(rawId)
+    const subject = asSubject(rawSubject)
     const student = getStudent(id)
     if (!student) throw new Error('找不到这个学员')
-    const done = listPapers(id).filter(p => p.status === 'done' || p.status === 'review').sort((a, b) => a.examDate.localeCompare(b.examDate))
-    if (!done.length) throw new Error('这个学员还没有处理完的卷子')
+    const done = listPapers(id, subject).filter(p => p.status === 'done' || p.status === 'review').sort((a, b) => a.examDate.localeCompare(b.examDate))
+    if (!done.length) throw new Error('这个学员在这一科还没有处理完的卷子')
     const file = await pickSave('导出续报报告', `${safeName(student.name || student.code)}-续报报告.docx`, 'docx')
     if (!file) return { saved: false }
-    await exportRenewalDocx(student, done.map(p => getResult(p.id)), computeKpStates(kpRowsOfStudent(id), kpInfoMap()), file)
+    await exportRenewalDocx(student, done.map(p => getResult(p.id)), computeKpStates(kpRowsOfStudent(id, subject), kpInfoMap()), file)
     return { saved: true, path: file }
   })
+
+  /** 在这个学科下传的、被自动放到别的学科的卷子（老师还没点掉提示的） */
+  ipcMain.handle('grading:moved', async (_e, rawSubject?: unknown) => listMovedFrom(asSubject(rawSubject)))
+  ipcMain.handle('grading:movedDismiss', async (_e, raw: unknown) => { dismissMoved(z.array(Id).max(500).parse(raw)); return true })
 
   ipcMain.handle('grading:overview', async (_e, raw?: unknown) => buildOverview(OverviewSchema.parse(raw ?? {})))
 }

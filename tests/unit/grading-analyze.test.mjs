@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseExplain, encodeExplain, itemTitle, cnNumber } from '../../src/shared/grading.ts'
+import { explainPartsOf, ExplainOutSchema } from '../../src/main/grading/analyze-core.ts'
 import { mkItem, COURSE } from './helpers/grading.mjs'
 import { analyzePaper, refreshTexts, EXPLAIN_BATCH } from '../../src/main/grading/analyze.ts'
 import { chunkBySection, cleanPractice, cleanTags, clipText, stripCodes, KpOutSchema } from '../../src/main/grading/analyze-core.ts'
@@ -49,7 +51,7 @@ const kpAnswer = { items: [
   { id: 99, kp: 'GR.PLU' }
 ] }
 const explainAnswer = {
-  explain: [{ id: 1, text: 'She 后面的动词要加 s，孩子写了 go，应该是 goes。例：He plays ball.' }, { id: 4, text: '这题不是错题，不该有讲解' }],
+  explain: [{ id: 1, wrongAt: '孩子写了 go，应该是 goes。例：He plays ball.', kp: '她、他做的事，动词后面要加 s', method: '先找谁在做事，再看动词要不要变样', trick: '他她它，动词加 s' }, { id: 4, text: '这题不是错题，不该有讲解' }],
   practice: [
     { kp: 'GR.PRES3', questions: [
       { q: 'He ____ football every day.', options: ['play', 'plays', 'playing'], answer: 'B', why: '他后面的动词加 s。' },
@@ -78,8 +80,9 @@ const explainAnswer = {
   assert.deepEqual([it[2].kpMain, it[2].kpSecondary, it[2].qtype], ['GR.PLU', [], ''], '主知识点不在树里 → 次知识点顶上；题型不在表里 → 空')
   assert.deepEqual([it[3].kpMain, it[3].qtype], ['RD.DET', 'CHOICE'])
   // 讲解只给错题；漏了的用保底句；不给对题 / 待定题
-  assert.ok(it[1].explain.includes('goes'))
-  assert.ok(it[2].explain.includes('tomatoes'), 'AI 漏了第 2 题的讲解，用程序保底句')
+  assert.deepEqual(parseExplain(it[1].explain), { wrongAt: '孩子写了 go，应该是 goes。例：He plays ball.', kp: '她、他做的事，动词后面要加 s', method: '先找谁在做事，再看动词要不要变样', trick: '他她它，动词加 s' }, '新格式：四段都存下来')
+  assert.ok(parseExplain(it[2].explain).wrongAt.includes('tomatoes'), 'AI 漏了第 2 题的讲解，用程序保底句')
+  assert.deepEqual([parseExplain(it[2].explain).kp, parseExplain(it[2].explain).trick], ['', ''], '保底只有「错在哪儿」')
   assert.equal(it[3].explain, '')
   assert.equal(it[4].explain, '')
   // weakKps：待定题不算错题；带白话和课程
@@ -170,7 +173,7 @@ const explainAnswer = {
   const out = await analyzePaper({ ...base(), items }, ctx(), deps)
   assert.equal(deps.calls.filter(c => c.kind === 'grade-explain').length, 2)
   assert.ok(deps.calls[2].messages[0].content.includes('第 2 批'))
-  assert.deepEqual(out.items.map(i => i.explain), items.map(i => `讲解${i.id}`))
+  assert.deepEqual(out.items.map(i => parseExplain(i.explain).wrongAt), items.map(i => `讲解${i.id}`))
   assert.equal(out.parentMessage, '话术')
   assert.equal(out.weakKps[0].wrongItems.length, n)
 }
@@ -198,7 +201,7 @@ const explainAnswer = {
   assert.deepEqual(deps.calls.map(c => c.kind), ['grade-explain', 'grade-text'])
   const wrongTable = deps.calls[0].messages[1].content
   assert.ok(wrongTable.includes('Look at the cat.') && !wrongTable.includes('She ____ to school'), '只发新变成错的题')
-  assert.deepEqual(r.explains, [{ id: 3, explain: '这题考读细节，要回到原文找依据。' }])
+  assert.deepEqual(r.explains.map(e => [e.id, parseExplain(e.explain).wrongAt]), [[3, '这题考读细节，要回到原文找依据。']], '模型只给 text（旧格式）：当作「错在哪儿」')
   assert.ok(r.practice.some(p => p.kp === 'RD.DET' && p.questions.length === 1), '新错的知识点补上练习')
   assert.ok(r.practice.some(p => p.kp === 'GR.PRES3'), '已有的练习保留')
   assert.deepEqual(r.weakKps.map(w => [w.kp, w.wrongItems]).sort(), [['GR.PRES3', [1]], ['RD.DET', [3]]])
@@ -208,7 +211,7 @@ const explainAnswer = {
   // 补讲解调不通：用保底句，整体不失败
   const depsBad = fakeDeps({ 'grade-explain': [new Error('网络断了'), new Error('网络断了')], 'grade-text': [{ parentMessage: '学员A001这次有一处要加强。', summary: '错 2 题。' }] })
   const rb = await refreshTexts(inp, prev, { signal: new AbortController().signal }, depsBad)
-  assert.equal(rb.explains.length, 1); assert.ok(rb.explains[0].explain.includes('孩子写的是「B」'))
+  assert.equal(rb.explains.length, 1); assert.ok(parseExplain(rb.explains[0].explain).wrongAt.includes('孩子写的是「B」'))
   // 没有新变成错的题：不调讲解
   const inp2 = base(); inp2.items = inp2.items.map(i => (i.id === 2 ? { ...i, verdict: 'right', source: 'human' } : i))
   const depsNo = fakeDeps({ 'grade-text': [{ parentMessage: '学员A001这次有一处要加强。', summary: '错 1 题。' }] })
@@ -231,6 +234,36 @@ const explainAnswer = {
   const tags = cleanTags(KpOutSchema.parse({ items: [{ id: 1, kp: 'A', kp2: ['B', 'C', 'D'] }, { id: 1, kp: 'Z' }] }), new Set([1]), new Set(['A', 'B', 'C', 'D']), new Set())
   assert.deepEqual(tags.get(1), { kpMain: 'A', kpSecondary: ['B', 'C'], qtype: '' }, '次知识点最多 2 个；同一道题只取第一条')
   assert.deepEqual(cleanPractice([{ kp: 'A', questions: [1, 2, 3, 4].map(i => ({ q: `q${i}`, options: [], answer: 'x', why: '' })) }], new Set(['A']), []).map(p => p.questions.length), [3])
+}
+
+// ── 错题讲解四段：解析、旧数据兼容、模型偶尔只给一段 text ──
+{
+  assert.deepEqual(parseExplain('旧版本存的一整段话。'), { wrongAt: '旧版本存的一整段话。', kp: '', method: '', trick: '' }, '1.7.0 存的字符串：当作「错在哪儿」，不丢内容')
+  assert.deepEqual(parseExplain(''), { wrongAt: '', kp: '', method: '', trick: '' })
+  assert.deepEqual(parseExplain(null), { wrongAt: '', kp: '', method: '', trick: '' })
+  assert.equal(parseExplain('{这不是 JSON 的一段话').wrongAt, '{这不是 JSON 的一段话')
+  const p = { wrongAt: 'a', kp: 'b', method: 'c', trick: '' }
+  assert.deepEqual(parseExplain(encodeExplain(p)), p)
+  const out = ExplainOutSchema.parse({ explain: [{ id: '1', text: '只有一段' }, { id: 2, wrongAt: 'x', kp: 'y', method: 'z', trick: null }, { id: 3 }] })
+  assert.deepEqual(explainPartsOf(out.explain[0]), { wrongAt: '只有一段', kp: '', method: '', trick: '' })
+  assert.deepEqual(explainPartsOf(out.explain[1]), { wrongAt: 'x', kp: 'y', method: 'z', trick: '' }, 'trick 为 null 当空')
+  assert.equal(explainPartsOf(out.explain[2]), null, '什么都没有的不算')
+}
+
+// ── 题目标题：第五大题 · 第 5 题 ──
+{
+  assert.equal(itemTitle('5', '5'), '第五大题 · 第 5 题')
+  assert.equal(itemTitle('五', '12(1)'), '第五大题 · 第 12(1) 题')
+  assert.equal(itemTitle('III', '3'), '第三大题 · 第 3 题')
+  assert.equal(itemTitle('Ⅳ', '1'), '第四大题 · 第 1 题')
+  assert.equal(itemTitle('一、选择题', '2'), '第一大题 · 第 2 题')
+  assert.equal(itemTitle('第二大题', '2'), '第二大题 · 第 2 题')
+  assert.equal(itemTitle('12', '1'), '第十二大题 · 第 1 题')
+  assert.equal(itemTitle('', '5'), '第 5 题')
+  assert.equal(itemTitle('3', ''), '第三大题')
+  assert.equal(itemTitle('', ''), '')
+  assert.equal(itemTitle('听力部分', '2'), '听力部分 · 第 2 题', '认不出的大题号原样放前面')
+  assert.deepEqual([1, 10, 11, 20, 21, 99].map(cnNumber), ['一', '十', '十一', '二十', '二十一', '九十九'])
 }
 
 console.log('grading-analyze.test ✓')

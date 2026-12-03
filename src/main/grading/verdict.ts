@@ -21,8 +21,9 @@ const TICK = new Set(['√', '✓', '✔', 't', 'true', '对', '正确', '☑'])
 const CROSS = new Set(['×', '✗', '✘', '❌', 'f', 'false', '错', '错误', '✕'])
 
 /** 答案归一化：全角转半角、去空格括号标点、小写；对勾叉的各种写法各归成一个 */
-export function normAnswer(raw: string): string {
+export function normAnswer(raw: string, subject?: string): string {
   const s = String(raw ?? '').normalize('NFKC').trim().toLowerCase()
+  if (subject === 'math') return normMath(s)
   // 先看整体是不是对 / 错的写法（括号、点之类先去掉）
   const bare = s.replace(/[\s()（）[\]【】{}.。,，;；:：!！'"“”‘’`、\-_]/g, '')
   if (TICK.has(bare)) return '√'
@@ -31,8 +32,23 @@ export function normAnswer(raw: string): string {
   return bare.replace(/[^a-z0-9一-鿿√×]/g, '')
 }
 
-export function sameAnswer(a: string, b: string): boolean {
-  const x = normAnswer(a), y = normAnswer(b)
+/**
+ * 数学答案：保留数字之间的 . / : 和负号（1/2 ≠ 12，3.5 ≠ 35，-2 ≠ 2），其余和别的学科一样去掉空格括号标点。
+ * 句末的点、冒号不保留（"12." → "12"）；千分位逗号去掉；"3.50" 和 "3.5" 不当作同一个答案（老师常把写法也算进去，交给老师看）。
+ */
+function normMath(s: string): string {
+  const bare = s.replace(/[\s()（）[\]【】{}。,，;；!！'"“”‘’`、_]/g, '')
+  if (TICK.has(bare.replace(/[.:：\-]/g, ''))) return '√'
+  if (CROSS.has(bare.replace(/[.:：\-]/g, ''))) return '×'
+  // 负号：数字前面的 - / − / – 保留；其余位置的当作分隔符去掉
+  const neg = /^[-−–]\d/.test(bare)
+  const body = (neg ? bare.slice(1) : bare).replace(/[-−–]/g, '')
+  const kept = body.replace(/[^a-z0-9一-鿿√×./:：%]/g, '').replace(/：/g, ':')
+  return (neg ? '-' : '') + kept.replace(/^[./:]+|[./:]+$/g, '')
+}
+
+export function sameAnswer(a: string, b: string, subject?: string): boolean {
+  const x = normAnswer(a, subject), y = normAnswer(b, subject)
   return x !== '' && x === y
 }
 
@@ -53,6 +69,8 @@ export interface VerdictInput {
   mergeConflict?: boolean
   /** 被两条不同的横条读到、两次读法一致（merge.ts 给的）。小图上只凭红笔定的题，要两次一致才自动定 */
   doubleRead?: boolean
+  /** 学科（数学答案比较保留小数点、分数线、负号）；缺省按英语 */
+  subject?: string
 }
 
 export interface VerdictResult {
@@ -90,7 +108,7 @@ export function decideVerdict(i: VerdictInput): VerdictResult {
     return pending('answer_unclear')
   }
 
-  const same = sameAnswer(i.studentAnswer, ai)
+  const same = sameAnswer(i.studentAnswer, ai, i.subject)
   if (same && (i.teacherMark === 'right' || i.teacherMark === 'none')) return { verdict: 'right', source: 'both', reviewReason: null }
   if (!same && i.teacherMark === 'wrong') return { verdict: 'wrong', source: 'both', reviewReason: null }
   return pending('conflict')

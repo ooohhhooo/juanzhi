@@ -3,8 +3,8 @@
  * 发给 AI 的内容只含学员代号；真名不在输入里，调用方还可以传一份「要抹掉的名字」做兜底（见 scrub）。
  */
 import { z } from 'zod'
-import { rightAnswerOf } from '../../shared/grading.ts'
-import type { CourseHit, GradeItem, GradeResult, Verdict } from '../../shared/grading.ts'
+import { EXPLAIN_CLIP, encodeExplain, rightAnswerOf } from '../../shared/grading.ts'
+import type { CourseHit, ExplainParts, GradeItem, GradeResult, Verdict } from '../../shared/grading.ts'
 import { courseLine } from './course-hit.ts'
 
 export type WeakKp = GradeResult['weakKps'][number]
@@ -24,8 +24,10 @@ export const KpOutSchema = z.object({
     qtype: z.string().default('')
   }))
 })
+const optStr = z.string().nullish().transform(v => v ?? '')
 export const ExplainOutSchema = z.object({
-  explain: z.array(z.object({ id: idNum, text: z.string() })).default([]),
+  // 1.7.1 起每道错题四项（wrongAt / kp / method / trick）；模型偶尔仍只给一段 text，当作 wrongAt（见 explainPartsOf）
+  explain: z.array(z.object({ id: idNum, text: optStr, wrongAt: optStr, kp: optStr, method: optStr, trick: optStr })).default([]),
   practice: z.array(z.object({
     kp: z.string(),
     questions: z.array(z.object({
@@ -39,6 +41,17 @@ export const ExplainOutSchema = z.object({
   summary: z.string().default('')
 })
 export const TextOutSchema = z.object({ parentMessage: z.string().min(1), summary: z.string().min(1) })
+
+/** 模型给的一条讲解 → 四段；只给了 text 的当作「错在哪儿」；什么内容都没有返回 null */
+export function explainPartsOf(e: { text?: string; wrongAt?: string; kp?: string; method?: string; trick?: string }): ExplainParts | null {
+  const p: ExplainParts = { wrongAt: (e.wrongAt || e.text || '').trim(), kp: (e.kp ?? '').trim(), method: (e.method ?? '').trim(), trick: (e.trick ?? '').trim() }
+  return p.wrongAt || p.kp || p.method ? p : null
+}
+/** 去代码、按每段长度截断，转成存库用的文本 */
+export function storeExplain(p: ExplainParts, kpInfo: Map<string, KpInfo>): string {
+  const f = (s: string, n: number): string => clipText(stripCodes(s, kpInfo), n)
+  return encodeExplain({ wrongAt: f(p.wrongAt, EXPLAIN_CLIP.wrongAt), kp: f(p.kp, EXPLAIN_CLIP.kp), method: f(p.method, EXPLAIN_CLIP.method), trick: f(p.trick, EXPLAIN_CLIP.trick) })
+}
 
 // ───────── 小工具 ─────────
 

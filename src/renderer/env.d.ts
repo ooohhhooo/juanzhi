@@ -548,23 +548,25 @@ interface ElectronAPI {
   }
   /** 1.7 批改卷分析（主进程 src/main/ipc/grading.ts） */
   grading: {
-    students(): Promise<import('../shared/grading').Student[]>
+    students(subject?: string): Promise<import('../shared/grading').Student[]>
     studentSave(s: Partial<import('../shared/grading').Student> & { name?: string; code?: string }): Promise<import('../shared/grading').Student>
     studentRemove(id: string): Promise<boolean>
     upload(req: import('../shared/grading').GradeUploadReq): Promise<{ paperId: string }>
     uploadBatch(req: import('../shared/grading').GradeBatchReq): Promise<{ paperIds: string[]; errors: string[] }>
     nameHint(photoPath: string): Promise<{ nameHint: string }>
-    papers(studentId?: string): Promise<import('../shared/grading').GradePaper[]>
+    papers(studentId?: string, subject?: string): Promise<import('../shared/grading').GradePaper[]>
     result(paperId: string): Promise<import('../shared/grading').GradeResult>
     review(reqs: import('../shared/grading').GradeReviewReq[]): Promise<import('../shared/grading').GradeReviewResult>
-    paperUpdate(id: string, patch: { title?: string; examDate?: string; grade?: number | null; semester?: '上' | '下' | null; scoreWritten?: string | null; fullScore?: number | null }): Promise<import('../shared/grading').GradePaper>
+    paperUpdate(id: string, patch: { title?: string; examDate?: string; grade?: number | null; semester?: '上' | '下' | null; scoreWritten?: string | null; fullScore?: number | null; subject?: string }): Promise<import('../shared/grading').GradePaper>
     paperRemove(id: string): Promise<boolean>
     retry(id: string, opts?: import('../shared/grading').GradeRetryOpts): Promise<boolean>
-    kpStates(studentId: string): Promise<import('../shared/grading').StudentKpState[]>
+    kpStates(studentId: string, subject?: string): Promise<import('../shared/grading').StudentKpState[]>
     pageImage(paperId: string, photo: number, page: number): Promise<string | null>
     crop(itemId: number): Promise<string>
     exportParent(paperId: string, format: 'docx' | 'png'): Promise<{ saved: boolean; path?: string }>
-    renewalReport(studentId: string): Promise<{ saved: boolean; path?: string }>
+    renewalReport(studentId: string, subject?: string): Promise<{ saved: boolean; path?: string }>
+    moved(subject?: string): Promise<Array<{ paperId: string; studentId: string; from: string; to: string }>>
+    movedDismiss(paperIds: string[]): Promise<boolean>
     overview(req: import('../shared/grading').OverviewReq): Promise<import('../shared/grading').OverviewResult>
   }
 }

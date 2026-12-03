@@ -409,13 +409,13 @@ const api = {
   },
   /** 1.7 批改卷分析：学员、上传、结果、看一眼、知识点状态、总览、导出（类型见 src/shared/grading.ts） */
   grading: {
-    students: (): Promise<any[]> => ipcRenderer.invoke('grading:students'),
+    students: (subject?: string): Promise<any[]> => ipcRenderer.invoke('grading:students', subject),
     studentSave: (s: Record<string, unknown>): Promise<any> => ipcRenderer.invoke('grading:studentSave', s),
     studentRemove: (id: string): Promise<boolean> => ipcRenderer.invoke('grading:studentRemove', id),
     upload: (req: { studentId: string; photos: string[]; title?: string; examDate?: string; subject?: string }): Promise<{ paperId: string }> => ipcRenderer.invoke('grading:upload', req),
     uploadBatch: (req: { groups: Array<{ studentId?: string; newStudentName?: string; photos: string[]; title?: string; examDate?: string }>; subject?: string }): Promise<{ paperIds: string[]; errors: string[] }> => ipcRenderer.invoke('grading:uploadBatch', req),
     nameHint: (photoPath: string): Promise<{ nameHint: string }> => ipcRenderer.invoke('grading:nameHint', photoPath),
-    papers: (studentId?: string): Promise<any[]> => ipcRenderer.invoke('grading:papers', studentId),
+    papers: (studentId?: string, subject?: string): Promise<any[]> => ipcRenderer.invoke('grading:papers', studentId, subject),
     result: (paperId: string): Promise<any> => ipcRenderer.invoke('grading:result', paperId),
     /** 返回结果页数据 + textsUpdated（false = 对错已存，但讲解 / 话术没来得及更新） */
     review: (reqs: Array<{ itemId: number; verdict: 'right' | 'wrong' | 'half' | 'unknown' }>): Promise<any> => ipcRenderer.invoke('grading:review', reqs),
@@ -423,12 +423,14 @@ const api = {
     paperRemove: (id: string): Promise<boolean> => ipcRenderer.invoke('grading:paperRemove', id),
     /** reread = true：清掉读出的题和点过的对错，整份重新读照片 */
     retry: (id: string, opts?: { reread?: boolean }): Promise<boolean> => ipcRenderer.invoke('grading:retry', id, opts),
-    kpStates: (studentId: string): Promise<any[]> => ipcRenderer.invoke('grading:kpStates', studentId),
+    kpStates: (studentId: string, subject?: string): Promise<any[]> => ipcRenderer.invoke('grading:kpStates', studentId, subject),
     pageImage: (paperId: string, photo: number, page: number): Promise<string | null> => ipcRenderer.invoke('grading:pageImage', paperId, photo, page),
     crop: (itemId: number): Promise<string | null> => ipcRenderer.invoke('grading:crop', itemId),
     exportParent: (paperId: string, format: 'docx' | 'png'): Promise<{ saved: boolean; path?: string }> => ipcRenderer.invoke('grading:exportParent', paperId, format),
-    renewalReport: (studentId: string): Promise<{ saved: boolean; path?: string }> => ipcRenderer.invoke('grading:renewalReport', studentId),
-    overview: (req?: { studentIds?: string[]; from?: string; to?: string }): Promise<any> => ipcRenderer.invoke('grading:overview', req ?? {}),
+    renewalReport: (studentId: string, subject?: string): Promise<{ saved: boolean; path?: string }> => ipcRenderer.invoke('grading:renewalReport', studentId, subject),
+    moved: (subject?: string): Promise<Array<{ paperId: string; studentId: string; from: string; to: string }>> => ipcRenderer.invoke('grading:moved', subject),
+    movedDismiss: (paperIds: string[]): Promise<boolean> => ipcRenderer.invoke('grading:movedDismiss', paperIds),
+    overview: (req?: { studentIds?: string[]; from?: string; to?: string; subject?: string }): Promise<any> => ipcRenderer.invoke('grading:overview', req ?? {}),
   },
   /** 反馈问题：打开 GitHub 新建 Issue 页（预填版本、系统；地址由主进程生成） */
   feedback: {

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Minus } from 'lucide-react'
 import type { OverviewKpRow } from '../../../shared/grading'
 import { EmptyState, Icon, Page } from '../../design'
+import { useSubject } from '../../subject/SubjectContext'
 import '../../design/page-library.css'
 import './grading.css'
 import { grading } from './gradingApi'
@@ -34,6 +35,7 @@ function Trend({ k }: { k: OverviewKpRow }) {
 }
 
 export default function OverviewPage() {
+  const { subject, def } = useSubject()
   const { data: students = [] } = useStudents()
   const [range, setRange] = useState<Range>('90')
   const [cFrom, setCFrom] = useState(daysAgo(180))
@@ -41,8 +43,8 @@ export default function OverviewPage() {
   const [ids, setIds] = useState<string[]>([])
   const { from, to } = useMemo(() => range === '90' ? { from: daysAgo(90), to: today() } : range === 'term' ? { from: termStart(), to: today() } : { from: cFrom, to: cTo }, [range, cFrom, cTo])
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['grading', 'overview', from, to, ids.join(',')],
-    queryFn: () => grading.overview({ from, to, studentIds: ids.length ? ids : undefined })
+    queryKey: ['grading', 'overview', subject, from, to, ids.join(',')],
+    queryFn: () => grading.overview({ from, to, subject, studentIds: ids.length ? ids : undefined })
   })
   const maxMonth = Math.max(0.01, ...(data?.byMonth ?? []).map(m => m.wrongRate))
 
@@ -50,8 +52,8 @@ export default function OverviewPage() {
     <>
       <GradingTabs />
       <Page className="ewb-gr-page" data-testid="grading-overview-page">
-        <div className="ewb-lib-head"><h1 className="ewb-lib-title">学情总览</h1></div>
-        <p className="ewb-lib-sub">看看这段时间，哪些知识点孩子们普遍错得多。跟家长沟通、推荐课程时可以拿来用。</p>
+        <div className="ewb-lib-head"><h1 className="ewb-lib-title">{def.name}学情总览</h1></div>
+        <p className="ewb-lib-sub">看看这段时间，{def.name}的哪些知识点孩子们普遍错得多。跟家长沟通、推荐课程时可以拿来用。</p>
         <div className="ewb-gr-filters">
           <Segmented value={range} onChange={v => setRange(v as Range)} data-testid="grading-range"
             options={[{ value: '90', label: '最近 90 天' }, { value: 'term', label: '本学期' }, { value: 'custom', label: '自己选日期' }]} />
@@ -63,11 +65,11 @@ export default function OverviewPage() {
             </span>
           )}
           <Select mode="multiple" allowClear maxTagCount="responsive" className="ewb-gr-who" placeholder="全部学员（也可以只选几位）" value={ids} onChange={setIds} data-testid="grading-overview-students"
-            options={students.map(s => ({ value: s.id, label: studentName(s) }))} optionFilterProp="label" />
+            options={students.filter(s => s.paperCount > 0).map(s => ({ value: s.id, label: studentName(s) }))} optionFilterProp="label" />
         </div>
 
         {isLoading ? <Skeleton active /> : isError || !data ? <EmptyState inline title="没取到数据" description="稍后再试一次。" /> : data.paperCount === 0 ? (
-          <EmptyState title="这段时间还没有分析过的卷子" description="换一个时间范围，或者先上传几份卷子。" />
+          <EmptyState title={`这段时间还没有分析过的${def.name}卷子`} description="换一个时间范围，或者先上传几份卷子。" />
         ) : (
           <>
             <p className="ewb-gr-sumline" data-testid="grading-overview-sum">{data.from} 到 {data.to}，一共 <b>{data.studentCount}</b> 位学员、<b>{data.paperCount}</b> 份卷子</p>

@@ -8,7 +8,7 @@ import type { ToolDef } from '../types.ts'
 import { sessionSubject } from '../store.ts'
 import { computeKpStates } from '../../grading/kp-state.ts'
 import { scrub } from '../../grading/analyze-core.ts'
-import { rightAnswerOf } from '../../../shared/grading.ts'
+import { itemTitle, rightAnswerOf } from '../../../shared/grading.ts'
 import type { Verdict } from '../../../shared/grading.ts'
 
 const oneLine = (s: unknown, n: number): string => {
@@ -72,7 +72,7 @@ export const studentReport: ToolDef = {
       out.push(`\n【${p.exam_date}的批改卷${p.score_written ? ` 卷面分数 ${clean(p.score_written, 10)}` : ''}】错题 ${wrong.length} 道${p.status === 'review' ? '（还有题老师没确认）' : ''}`)
       for (const i of wrong.slice(0, 20)) {
         const right = clean(rightAnswerOf({ verdict: i.verdict, studentAnswer: String(i.mine ?? ''), aiAnswer: String(i.aiAnswer ?? '') }), 40) || '（未知）'
-        out.push(`- ${i.sec ? `${clean(i.sec, 10)} ` : ''}第 ${clean(i.no, 10) || '?'} 题｜${clean(i.stem, 40)}｜孩子写：${clean(i.mine, 30) || '（看不清）'}｜正确：${right}｜${clean(kpName.get(i.kp)?.plain || kpName.get(i.kp)?.name, 40) || '知识点未标'}`)
+        out.push(`- ${itemTitle(clean(i.sec, 10), clean(i.no, 10)) || '第 ? 题'}｜${clean(i.stem, 40)}｜孩子写：${clean(i.mine, 30) || '（看不清）'}｜正确：${right}｜${clean(kpName.get(i.kp)?.plain || kpName.get(i.kp)?.name, 40) || '知识点未标'}`)
       }
     }
     return { text: out.join('\n'), count: states.length }

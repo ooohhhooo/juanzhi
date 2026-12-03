@@ -6,7 +6,7 @@ import path from 'node:path'
 import JSZip from 'jszip'
 import mammoth from 'mammoth'
 import { mkResult, mkItem, mkPaper, mkStudent, COURSE } from './helpers/grading.mjs'
-import { exportParentDocx, exportParentPng, exportRenewalDocx, parentPngHtml, renewalMarkdown } from '../../src/main/grading/export.ts'
+import { parentMarkdown, exportParentDocx, exportParentPng, exportRenewalDocx, parentPngHtml, renewalMarkdown } from '../../src/main/grading/export.ts'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grading-export-'))
 const text = async f => (await mammoth.extractRawText({ path: f })).value
@@ -90,4 +90,16 @@ const xmlOf = async f => (await JSZip.loadAsync(fs.readFileSync(f))).file('word/
 }
 
 fs.rmSync(dir, { recursive: true, force: true })
+// ── 错题讲解四段（旧数据一整段话只写「错在哪儿」；口诀为空不写）──
+{
+  const four = JSON.stringify({ wrongAt: '孩子写 go，应是 goes', kp: '他她后面动词要变样', method: '先找谁做事再看动词', trick: '他她它动词加 s' })
+  const r = mkResult({ items: [mkItem({ id: 1, sec: '5', no: '5', explain: four }), mkItem({ id: 2, sec: '', no: '6', explain: '旧版本的一整段话' }), mkItem({ id: 3, no: '7', explain: JSON.stringify({ wrongAt: 'a', kp: 'b', method: 'c', trick: '' }) })] })
+  const md = parentMarkdown(r)
+  assert.ok(md.includes('第五大题 · 第 5 题') && md.includes('错在哪儿：孩子写 go') && md.includes('知识点考察：他她后面') && md.includes('做题方法：先找谁') && md.includes('★ 口诀大招：他她它动词加 s'), md)
+  assert.ok(md.includes('**第 6 题**') && md.includes('错在哪儿：旧版本的一整段话'), '旧数据照常显示，没有大题号只写第 6 题')
+  assert.equal((md.match(/口诀大招/g) ?? []).length, 1, '口诀为空的不写')
+  const html = parentPngHtml(r)
+  assert.ok(html.includes('错在哪儿') && html.includes('★ 口诀大招') && (html.match(/口诀大招/g) ?? []).length === 1)
+}
+
 console.log('grading-export.test ✓')

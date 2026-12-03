@@ -117,7 +117,13 @@
 .ewb-gr-wrong__top { display: flex; align-items: center; gap: var(--ewb-sp-2); }
 .ewb-gr-crop { max-width: 100%; border: 1px solid var(--ewb-line); border-radius: var(--ewb-r-sm); background: #fff; align-self: flex-start; }
 .ewb-gr-crop--ph { width: 280px; height: 56px; background: var(--ewb-paper-2); }
-.ewb-gr-explain { margin: 0; padding: var(--ewb-sp-3); border-radius: var(--ewb-r-md); background: var(--ewb-note); font-size: var(--ewb-fs-md); line-height: 1.7; }
+.ewb-gr-explain { margin: 0; padding: var(--ewb-sp-3); border-radius: var(--ewb-r-md); background: var(--ewb-note); font-size: var(--ewb-fs-md); line-height: 1.7; display: flex; flex-direction: column; gap: var(--ewb-sp-2); }
+.ewb-gr-explain__row { margin: 0; display: flex; gap: var(--ewb-sp-3); }
+.ewb-gr-explain__row b { flex: none; min-width: 5.5em; color: var(--ewb-ink-2); font-weight: 600; }
+/* 口诀大招：沿用老师版报告里口诀卡的琥珀色（深色模式跟着变） */
+.ewb-gr-trick { display: flex; gap: var(--ewb-sp-3); align-items: baseline; padding: var(--ewb-sp-2) var(--ewb-sp-3); border-radius: var(--ewb-r-md); border: 1px solid var(--ewb-card-amber-theme-line); background: var(--ewb-card-amber-theme-band); color: var(--ewb-card-amber-theme-ink); }
+.ewb-gr-trick b { flex: none; font-weight: 700; }
+.ewb-gr-trick span { font-weight: 600; }
 .ewb-gr-wrong__kp { font-size: var(--ewb-fs-sm); }
 .ewb-gr-courses { list-style: none; margin: 4px 0 0; padding: 0; font-size: var(--ewb-fs-sm); color: var(--ewb-ink-2); }
 .ewb-gr-courses li::before { content: '课程　'; color: var(--ewb-primary); font-weight: 600; }
@@ -221,3 +227,5 @@
 .ewb-gr-bigbtn.is-suggest { background: var(--ewb-primary-soft); box-shadow: 0 0 0 3px var(--ewb-primary); }
 .ewb-gr-bigbtn.is-suggest span { color: var(--ewb-ink); font-weight: 700; }
 .ewb-gr-alert__bulk { margin: calc(-1 * var(--ewb-sp-2)) 0 var(--ewb-sp-4); }
+
+.ewb-gr-moved { cursor: default; flex-wrap: wrap; margin-bottom: var(--ewb-sp-3); }

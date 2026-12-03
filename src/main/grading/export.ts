@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import JSZip from 'jszip'
 import type { CourseHit, CourseMapRow, GradeItem, GradeResult, Student, StudentKpState } from '../../shared/grading.ts'
+import { itemTitle, parseExplain } from '../../shared/grading.ts'
 import { buildDocx } from '../report/docx.ts'
 import { courseLine } from './course-hit.ts'
 
@@ -16,11 +17,16 @@ const isWrong = (it: GradeItem): boolean => it.verdict === 'wrong' || it.verdict
 const oneLine = (s: string | null | undefined): string => String(s ?? '').replace(/\s+/g, ' ').trim()
 const nameOf = (s: Student): string => s.name.trim() || s.code
 
-/** 第几题：「一 · 第 3 题」；大题号和小题号都读不出来时写「第 n 道」 */
+/** 第几题：「第五大题 · 第 3 题」；大题号和小题号都读不出来时写「第 n 道」 */
 export function itemLabel(it: GradeItem, idx: number): string {
-  const no = oneLine(it.no)
-  const sec = oneLine(it.sec)
-  return no ? `${sec ? `${sec} · ` : ''}第 ${no} 题` : `第 ${idx + 1} 道`
+  return itemTitle(oneLine(it.sec), oneLine(it.no)) || `第 ${idx + 1} 道`
+}
+/** 长图里的错题讲解：三行带小标题 + 口诀（为空不写） */
+function explainHtml(it: GradeItem): string {
+  const ex = parseExplain(it.explain)
+  const row = (label: string, v: string): string => (v ? `<div style="color:#444;margin-top:4px"><b style="color:#1E2952">${label}</b>　${esc(oneLine(v))}</div>` : '')
+  const trick = ex.trick ? `<div style="margin-top:6px;padding:6px 10px;border-radius:8px;background:#FFF4D6;color:#7A4B00;font-weight:700">★ 口诀大招　${esc(oneLine(ex.trick))}</div>` : ''
+  return row('错在哪儿', ex.wrongAt) + row('知识点考察', ex.kp) + row('做题方法', ex.method) + trick
 }
 const answerOf = (it: GradeItem): string => {
   const a = oneLine(it.rightAnswer || it.aiAnswer)
@@ -62,7 +68,11 @@ export function parentMarkdown(r: GradeResult): string {
       md.push(`**${itemLabel(it, idx)}**${it.verdict === 'half' ? '（只对了一部分）' : ''}`)
       if (oneLine(it.stem)) md.push(`题目：${oneLine(it.stem)}`)
       md.push(`孩子的答案：${mineOf(it)}`, `正确答案：${answerOf(it)}`)
-      if (oneLine(it.explain)) md.push(`讲解：${oneLine(it.explain)}`)
+      const ex = parseExplain(it.explain)
+      if (ex.wrongAt) md.push(`错在哪儿：${oneLine(ex.wrongAt)}`)
+      if (ex.kp) md.push(`知识点考察：${oneLine(ex.kp)}`)
+      if (ex.method) md.push(`做题方法：${oneLine(ex.method)}`)
+      if (ex.trick) md.push(`★ 口诀大招：${oneLine(ex.trick)}`)
       md.push('')
     })
   }
@@ -127,7 +137,7 @@ export function parentPngHtml(r: GradeResult): string {
     for (const { it, idx } of wrong.slice(0, PNG_MAX_WRONG)) {
       out.push(`<div style="${box}"><div style="font-weight:700">${esc(itemLabel(it, idx))}</div>` +
         `<div>孩子写的：<span style="color:#C0392B">${esc(mineOf(it))}</span>　正确答案：<span style="color:#1E8449;font-weight:700">${esc(answerOf(it))}</span></div>` +
-        (oneLine(it.explain) ? `<div style="color:#444;margin-top:4px">${esc(oneLine(it.explain))}</div>` : '') + `</div>`)
+        explainHtml(it) + `</div>`)
     }
     if (wrong.length > PNG_MAX_WRONG) out.push(`<div style="color:#667;font-size:13px">还有 ${wrong.length - PNG_MAX_WRONG} 道错题，详见 Word 版。</div>`)
   }

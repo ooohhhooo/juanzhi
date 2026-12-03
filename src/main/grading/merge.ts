@@ -95,11 +95,11 @@ const noAi = (s: string): boolean => { const t = s.trim(); return t === '' || t 
  * 两次读法是否一致：老师批改必须一样；学生答案两次都读出来时要一样（一次读出、一次看不清不算矛盾）；
  * AI 答案两次都给出时要一样（一次给出、一次给不出不算矛盾）
  */
-function consistent(a: RawItem, b: RawItem): boolean {
+function consistent(a: RawItem, b: RawItem, subject?: string): boolean {
   if (a.teacher !== b.teacher) return false
   const ua = isUnreadable(a.student), ub = isUnreadable(b.student)
-  if (!ua && !ub && !sameAnswer(a.student, b.student) && !(a.student.trim() === '' && b.student.trim() === '')) return false
-  if (!noAi(a.aiAnswer) && !noAi(b.aiAnswer) && !(a.aiAnswer.trim() === b.aiAnswer.trim() || sameAnswer(a.aiAnswer, b.aiAnswer))) return false
+  if (!ua && !ub && !sameAnswer(a.student, b.student, subject) && !(a.student.trim() === '' && b.student.trim() === '')) return false
+  if (!noAi(a.aiAnswer) && !noAi(b.aiAnswer) && !(a.aiAnswer.trim() === b.aiAnswer.trim() || sameAnswer(a.aiAnswer, b.aiAnswer, subject))) return false
   return true
 }
 
@@ -117,7 +117,7 @@ function pickPessimistic(a: RawItem, b: RawItem): RawItem {
  * 合并。输入顺序不限；返回按「照片 → 页 → 栏 → 页面上的位置」排好的题。
  * 大题号为空时，用同一页同一栏里、位置在它前面最近的一道有大题号的题推断（读不出位置的按条的先后）。
  */
-export function mergeItems(raw: RawItem[]): MergedItem[] {
+export function mergeItems(raw: RawItem[], subject?: string): MergedItem[] {
   const items: MergedItem[] = raw.map(r => ({ ...r, absY: absY(r), doubleRead: false, conflict: false }))
   // 先按位置排（读不出位置的用条的中点代替，只用来排序和推断大题号）
   const sortY = (i: MergedItem) => i.absY ?? (i.stripY[0] + i.stripY[1]) / 2
@@ -157,7 +157,7 @@ export function mergeItems(raw: RawItem[]): MergedItem[] {
     if (!dup) { if (it.verifyOnly) continue; out.push(it); srcs.set(it, new Set([stripKey(it)])); continue }
     secOf.set(dup, sec)
     srcs.get(dup)!.add(stripKey(it))
-    if (consistent(dup, it)) {
+    if (consistent(dup, it, subject)) {
       dup.doubleRead = true
       if (dup.absY !== null && it.absY !== null) dup.absY = (dup.absY + it.absY) / 2
       else if (dup.absY === null) dup.absY = it.absY
