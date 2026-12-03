@@ -10,7 +10,7 @@ import '../../design/page-library.css'
 import './grading.css'
 import { grading } from './gradingApi'
 import { gradeText, isBusy, shortDate, studentName, STATUS_PLAIN, STEP_NAMES, validGrade } from './gradingText'
-import { useGradePapers, useGradingActivity, useGradingProgress, useInvalidateGrading, useMovedPapers, useStudents } from './useGrading'
+import { useGradePapers, useGradingProgress, useInvalidateGrading, useMovedPapers, useStudents } from './useGrading'
 import { SUBJECTS, asSubject } from '../../../shared/subject'
 import UploadModal, { usePasteImages } from './UploadModal'
 import { scoreFromCounts } from '../../../shared/grading-ui'
@@ -132,7 +132,6 @@ export default function StudentsPage() {
   const { data: students = [], isLoading } = useStudents()
   const { data: papers = [] } = useGradePapers()
   const prog = useGradingProgress()
-  useGradingActivity()   // 接上「批完提醒」（应用内提示、点系统通知打开结果页）；外壳常驻调用时这里是重复订阅，按事件序号去重
   const [open, setOpen] = useState(false)
   const [files, setFiles] = useState<File[] | undefined>()
   const [pasted, setPasted] = useState<File[] | undefined>()

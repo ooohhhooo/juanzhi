@@ -7,7 +7,7 @@
 .ewb-rev-sheet { --rev-primary: #5B57D1; --rev-ink: #1C1B2E; background: var(--ewb-sheet); outline: 1px solid var(--ewb-line); border-radius: var(--ewb-r-sm); overflow: visible; }
 
 /* ───── 页面骨架 ───── */
-.ewb-rev { height: calc(var(--ewb-vh, 100vh) - 2 * var(--ewb-canvas-gap)); display: flex; flex-direction: column; background: var(--ewb-page); min-width: 0; }
+.ewb-rev { height: calc(var(--ewb-vh, 100vh) - 2 * var(--ewb-canvas-gap) - var(--ewb-top-inset, 0px)); display: flex; flex-direction: column; background: var(--ewb-page); min-width: 0; }
 .ewb-rev__bar { display: flex; align-items: center; gap: var(--ewb-sp-4); padding: var(--ewb-sp-3) var(--ewb-sp-5); border-bottom: 1px solid var(--ewb-line); flex: none; }
 .ewb-rev__heading { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .ewb-rev__title { margin: 0; font-size: var(--ewb-fs-xl); line-height: 1.3; font-weight: 700; color: var(--ewb-ink); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; text-wrap: balance; }

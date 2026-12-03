@@ -15,6 +15,7 @@ import { refreshPower, registerBusySource } from '../power'
 import { log, shortId } from '../log'
 import type { GradeBatchReq, GradeRetryOpts, GradeUploadReq } from '../../shared/grading'
 import { summarizeErrors } from './strips'
+import { createPendingRemovals } from './pending-remove'
 import { GradeCancelled, GradeError, runGradePaper } from './pipeline'
 import { clearAnalysis, createPaper, getPaper, getPaperRow, getStudent, gradingDir, removePaper, removeStudent, replaceItems, rmPaperFiles, saveStudent, setPaperStatus } from './store'
 
@@ -34,11 +35,14 @@ export function progressSnapshot(): JobProgress[] { return [...lastProgress.valu
 function trackProgress(p: JobProgress): void { lastProgress.set(p.paperId, p); sendProgress(p) }
 
 let doneSeq = 0
+/** 还没被垃圾桶清掉的系统通知：模块级留着引用，不然对象被回收后点击收不到 */
+const liveNotifications = new Set<Notification>()
 /** 批完：窗口不在前台时发系统通知（通知只在本机显示，可以写学员名），在前台时只给界面发事件、由界面弹应用内提示 */
 function announceDone(paperId: string): void {
   try {
     const p = getPaper(paperId)
     if (!p || (p.status !== 'done' && p.status !== 'review')) return
+    if (pendingRemovals.isPending(paperId)) return   // 老师刚点了删除、还在可撤销的几秒里：不弹「批完了」
     const st = getStudent(p.studentId)
     const who = st ? (st.name.trim() || st.code) : ''
     const wrong = p.counts.wrong + p.counts.half
@@ -49,7 +53,12 @@ function announceDone(paperId: string): void {
     let notified = false
     if (!foreground && notifyEnabled() && Notification.isSupported()) {
       const n = new Notification({ title: '批改完成', body, silent: false })
+      liveNotifications.add(n)
+      const drop = (): void => { liveNotifications.delete(n) }
+      n.on('close', drop)
+      n.on('failed', drop)
       n.on('click', () => {
+        drop()
         const w = getMainWindow()
         if (!w || w.isDestroyed()) return
         if (w.isMinimized()) w.restore()
@@ -122,6 +131,7 @@ async function drain(): Promise<void> {
 
 export function enqueueGrading(paperId: string): void {
   if (isGradingActive(paperId)) return
+  lastProgress.delete(paperId)   // 重试时别把上一轮的旧进度补给刚打开的界面
   setPaperStatus(paperId, 'queued', '排队中')
   waiting.push(paperId)
   notifyDataChanged('grading')
@@ -148,6 +158,15 @@ export function removeGradingPaper(paperId: string): void {
   removePaper(paperId)
   notifyDataChanged('grading')
 }
+
+/** 删除延迟 8 秒（给界面「撤销」留时间）：主进程记着，应用退出前没到点的会立刻删掉 */
+export const pendingRemovals = createPendingRemovals({
+  remove: id => { if (getPaperRow(id)) removeGradingPaper(id) },
+  cancel: id => cancelGrading(id),
+  requeue: id => { if (getPaperRow(id) && !isGradingActive(id)) retryGrading(id) },
+  onError: e => console.warn(`[grading] 延迟删除失败: ${(e as Error).message}`)
+})
+export const flushPendingRemovals = (): number => pendingRemovals.flushAll()
 
 /** 重试 / 重新分析：处理中的不能重来 */
 export function retryGrading(paperId: string, opts: GradeRetryOpts = {}): void {

@@ -4,12 +4,13 @@ import { Undo2 } from 'lucide-react'
 import './undo-toast.css'
 
 /**
- * 可撤销的删除：先在界面上隐藏，弹出带「撤销」的提示条（默认 8 秒）；时间到了才真正执行 commit。
+ * 可撤销的删除：先在界面上隐藏，弹出带「撤销」的提示条（默认 8 秒）。
+ * 真正的删除由主进程延迟执行：删的时候调 begin（grading:removeLater，主进程记下并起倒计时），点撤销调 revert（grading:undoRemove）；
+ * 应用退出前主进程会把没到点的删除立刻做完，所以这里不再在页面卸载时补做。
  * 隐藏靠 pendingIds()（useSyncExternalStore 订阅 subscribePending），列表页把这些编号过滤掉就行。
- * 应用退出（页面卸载）前，还没执行的删除会立刻做完，不会因为关得太快而留下「删了一半」。
  */
 
-interface Pending { commit: () => Promise<unknown> | unknown; timer: ReturnType<typeof setTimeout>; done: () => void }
+interface Pending { timer: ReturnType<typeof setTimeout>; done: () => void }
 
 const pending = new Map<string, Pending>()
 let snapshot: ReadonlySet<string> = new Set()
@@ -27,22 +28,6 @@ export function subscribePending(l: () => void): () => void {
 }
 export const isPendingUndo = (id: string): boolean => pending.has(id)
 
-/** 立刻执行所有还没到时间的删除（应用退出前调用） */
-export function flushPendingUndos(): void {
-  for (const [id, p] of [...pending]) {
-    clearTimeout(p.timer)
-    pending.delete(id)
-    p.done()
-    try { void Promise.resolve(p.commit()).catch(() => undefined) } catch { /* 退出前尽力而为 */ }
-  }
-  publish()
-}
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', flushPendingUndos)
-  window.addEventListener('pagehide', flushPendingUndos)
-}
-
 export function cancelPendingUndo(id: string): boolean {
   const p = pending.get(id)
   if (!p) return false
@@ -57,11 +42,13 @@ export interface UndoOptions {
   id: string
   /** 提示条上的文字，如「已删除《期中测试》」 */
   text: string
-  /** 时间到了真正要做的事（比如调 paperRemove） */
-  commit: () => Promise<unknown> | unknown
+  /** 删的时候立刻调：让主进程记下待删（比如 grading.removeLater），失败就恢复显示并走 onError */
+  begin: () => Promise<unknown>
+  /** 点撤销时调：让主进程取消待删（比如 grading.undoRemove） */
+  revert: () => Promise<unknown>
   /** 点了撤销之后（隐藏已经自动取消），需要的话刷新一下界面 */
   onUndo?: () => void
-  /** 真正执行成功 / 失败之后 */
+  /** 倒计时走完之后（主进程此时真删了） */
   onCommitted?: () => void
   onError?: (e: unknown) => void
   ms?: number
@@ -84,23 +71,20 @@ export function useUndoToast(): (o: UndoOptions) => void {
   return useCallback((o: UndoOptions) => {
     const ms = o.ms ?? 8000
     const key = `undo-${o.id}`
-    if (pending.has(o.id)) {
-      // 同一个东西又被删：先把上一次做完
-      const old = pending.get(o.id)!
-      clearTimeout(old.timer); pending.delete(o.id); old.done(); void Promise.resolve(old.commit()).catch(() => undefined)
-    }
+    if (pending.has(o.id)) { const old = pending.get(o.id)!; clearTimeout(old.timer); pending.delete(o.id); old.done() }
     const timer = setTimeout(() => {
       pending.delete(o.id)
       publish()
       message.destroy(key)
-      Promise.resolve()
-        .then(() => o.commit())
-        .then(() => o.onCommitted?.())
-        .catch(e => { o.onError?.(e); })
+      o.onCommitted?.()
     }, ms)
-    pending.set(o.id, { commit: o.commit, timer, done: () => message.destroy(key) })
+    pending.set(o.id, { timer, done: () => message.destroy(key) })
     publish()
-    const undo = () => { cancelPendingUndo(o.id); message.destroy(key); o.onUndo?.() }
+    o.begin().catch(e => { cancelPendingUndo(o.id); message.destroy(key); o.onError?.(e) })
+    const undo = () => {
+      cancelPendingUndo(o.id); message.destroy(key)
+      void o.revert().catch(e => o.onError?.(e)).finally(() => o.onUndo?.())
+    }
     message.open({ key, duration: ms / 1000 + 1, icon: <span />, className: 'ewb-undo-msg', content: <UndoBar text={o.text} ms={ms} onUndo={undo} /> })
   }, [message])
 }

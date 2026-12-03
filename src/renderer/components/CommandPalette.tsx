@@ -89,6 +89,7 @@ export default function CommandPalette({ open, onClose, actions }: { open: boole
   useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }) }, [sel, shown])
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return   // 拼音输入法选字时的回车和方向键不当命令
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel(s => Math.min(shown.length - 1, s + 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(s => Math.max(0, s - 1)) }
     else if (e.key === 'Enter') { e.preventDefault(); shown[sel]?.run() }

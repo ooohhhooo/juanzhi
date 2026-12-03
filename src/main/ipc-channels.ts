@@ -34,6 +34,7 @@ export const WRITE_CHANNELS = new Set([
   'agent-outputs:rerenderCard',   // 卡片换模板：只重写这张卡片自己的图片文件
   // 1.7 批改卷分析：建学员 / 上传 / 老师点对错（grading:review 会调用 AI 重写总结并写 ai_usage）/ 改卷子 / 删 / 重试都写库和 <数据目录>/grading/
   'grading:studentSave', 'grading:studentRemove', 'grading:upload', 'grading:uploadBatch', 'grading:review', 'grading:paperUpdate', 'grading:paperRemove', 'grading:retry', 'grading:movedDismiss', 'grading:prefsSet', 'grading:pastedImage',
+  'grading:discardPasted', 'grading:removeLater', 'grading:undoRemove',   // 删粘贴来的临时截图（只认自己建的目录）/ 延迟删卷子（主进程 8 秒后真删，可撤销）
   'agent:playbookSave', 'agent:playbookDelete', 'agent:playbookImport', 'agent:run', 'agent:checkTools', 'agent:checkEffort', 'agent:setScene', 'agent:deleteSession', 'agent:saveRole', 'agent:roleDraft', 'agent:roleDraftCancel', 'agent:deleteRole', 'agent:importRole', 'agent:saveSettings'
 ])
 /** 导出数据包期间不能让试卷文件被改写的请求（会重新提取 / 重新解析 / 新导入试卷） */

@@ -4,7 +4,7 @@ const ALLOWED_CHANNELS = ['data:changed', 'job:progress', 'ai:chunk', 'data:prog
 
 // 窗口外观（mac 毛玻璃 / win11 Mica / plain 纯色），主进程用 additionalArguments 传入
 const chromeArg = process.argv.find(a => a.startsWith('--ewb-chrome='))?.slice('--ewb-chrome='.length)
-const chrome: 'mac' | 'win11' | 'plain' = chromeArg === 'mac' || chromeArg === 'win11' ? chromeArg : 'plain'
+const chrome: 'mac' | 'win11' | 'win11-solid' | 'plain' = chromeArg === 'mac' || chromeArg === 'win11' || chromeArg === 'win11-solid' ? chromeArg : 'plain'
 
 const api = {
   windowChrome: chrome,
@@ -443,6 +443,9 @@ const api = {
     prefsSet: (p: { notify?: boolean; lastTitle?: string; lastStudentId?: string }): Promise<boolean> => ipcRenderer.invoke('grading:prefsSet', p),
     /** 粘贴的截图字节 → 本机临时文件路径（已授权，可直接当照片上传） */
     pastedImage: (bytes: Uint8Array): Promise<{ path: string; name: string }> => ipcRenderer.invoke('grading:pastedImage', bytes),
+    discardPasted: (paths: string[]): Promise<number> => ipcRenderer.invoke('grading:discardPasted', paths),
+    removeLater: (id: string): Promise<boolean> => ipcRenderer.invoke('grading:removeLater', id),
+    undoRemove: (id: string): Promise<boolean> => ipcRenderer.invoke('grading:undoRemove', id),
     overview: (req?: { studentIds?: string[]; from?: string; to?: string; subject?: string }): Promise<any> => ipcRenderer.invoke('grading:overview', req ?? {}),
   },
   /** 反馈问题：打开 GitHub 新建 Issue 页（预填版本、系统；地址由主进程生成） */

@@ -45,5 +45,8 @@ export const grading: G = {
   prefsGet: call('prefsGet'),
   prefsSet: call('prefsSet'),
   pastedImage: call('pastedImage'),
+  discardPasted: call('discardPasted'),
+  removeLater: call('removeLater'),
+  undoRemove: call('undoRemove'),
   overview: call('overview')
 }

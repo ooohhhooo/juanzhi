@@ -30,7 +30,7 @@ import { getMainWindow, setMainWindow } from './window'
 import { cancelCourseJobs } from './course/service'
 import { APP_ID, PRODUCT_NAME, WINDOW_TITLE } from './brand'
 import { buildMacMenuTemplate } from './menu-template'
-import { chromeKind } from './window-chrome'
+import { chromeKind, hasOverlay } from './window-chrome'
 import { cliArgvOf } from './cli/args'
 import { initLogging } from './log'
 import { installAiObservers } from './ai/observe'
@@ -46,7 +46,8 @@ import { registerCardsIpc } from './ipc/cards'
 import { setCardRoot } from './cards/templates'
 import { registerAgentIpc } from './ipc/agent'
 import { registerGradingIpc } from './ipc/grading'
-import { recoverInterruptedGrading } from './grading/queue'
+import { recoverInterruptedGrading, flushPendingRemovals } from './grading/queue'
+import { sweepPasteDirs } from './grading/paste-temp'
 import { startCliMode } from './cli/run'
 import { busyReason } from './busy'
 import { agentBusy } from './agent/service'
@@ -106,7 +107,8 @@ function isOwnEntry(target: string): boolean {
 /**
  * 窗口外观三种：
  *  - mac：隐藏标题栏（交通灯放在左侧栏顶部）+ vibrancy 'sidebar' 毛玻璃，中间白画布由页面自己画成不透明；
- *  - win11：titleBarStyle 'hidden' + titleBarOverlay（窗口控制按钮叠在右上角，颜色跟随主题）+ Mica 材质；
+ *  - win11：titleBarStyle 'hidden' + titleBarOverlay（窗口控制按钮叠在右上角，颜色跟随主题）+ Mica 材质（要 Windows 11 22H2）；
+ *  - win11-solid：Windows 11 21H2，同样融合标题栏，但没有 Mica，用不透明纯色背景；
  *  - plain：Windows 10 及更早、Linux：系统标题栏，纯色底，不用透明材质（Win10 不支持 Mica）。
  * 页面通过 preload 里的 --ewb-chrome 参数知道是哪一种（html[data-chrome]），据此留出拖动区和让位。
  */
@@ -115,13 +117,16 @@ function overlayFor(dark: boolean): { color: string; symbolColor: string; height
   return { color: '#00000000', symbolColor: dark ? '#ECEBF7' : '#1C1B2E', height: TITLE_BAR_H }
 }
 
+const plainBg = (dark: boolean): string => (dark ? '#141427' : '#ECECF1')
+
 function createWindow(): void {
   const kind = chromeKind(process.platform, os.release())
   const dark = nativeTheme.shouldUseDarkColors
   const chromeOpts: Electron.BrowserWindowConstructorOptions =
     kind === 'mac' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 18 }, vibrancy: 'sidebar', visualEffectState: 'followWindow', backgroundColor: '#00000000' }
     : kind === 'win11' ? { titleBarStyle: 'hidden', titleBarOverlay: overlayFor(dark), backgroundMaterial: 'mica', backgroundColor: '#00000000' }
-    : { backgroundColor: dark ? '#141427' : '#ECECF1' }
+    : kind === 'win11-solid' ? { titleBarStyle: 'hidden', titleBarOverlay: overlayFor(dark), backgroundColor: plainBg(dark) }
+    : { backgroundColor: plainBg(dark) }
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -138,12 +143,25 @@ function createWindow(): void {
     }
   })
   // 页面里选了浅色 / 深色 / 跟随系统：毛玻璃材质和 Windows 控制按钮颜色要一起换（ipcMain.on，不走 handle，不进 IPC 分类表）
-  ipcMain.removeAllListeners('window:theme')
-  ipcMain.on('window:theme', (_e, pref: unknown) => {
+  const applyTheme = (): void => {
+    if (win.isDestroyed()) return
+    const d = nativeTheme.shouldUseDarkColors
+    try {
+      if (hasOverlay(kind)) win.setTitleBarOverlay(overlayFor(d))
+      if (kind === 'win11-solid' || kind === 'plain') win.setBackgroundColor(plainBg(d))
+    } catch { /* 窗口刚关闭 */ }
+  }
+  let themePref: 'light' | 'dark' | 'system' = nativeTheme.themeSource
+  const onThemeMsg = (_e: unknown, pref: unknown): void => {
     if (pref !== 'light' && pref !== 'dark' && pref !== 'system') return
+    themePref = pref
     nativeTheme.themeSource = pref
-    if (kind === 'win11' && !win.isDestroyed()) { try { win.setTitleBarOverlay(overlayFor(nativeTheme.shouldUseDarkColors)) } catch { /* 窗口刚关闭 */ } }
-  })
+    applyTheme()
+  }
+  // 跟随系统时，系统在深浅色之间切换，标题栏按钮颜色（和纯色背景）要跟着换
+  const onNativeUpdated = (): void => { if (themePref === 'system') applyTheme() }
+  ipcMain.on('window:theme', onThemeMsg)
+  nativeTheme.on('updated', onNativeUpdated)
   setMainWindow(win)
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -158,6 +176,8 @@ function createWindow(): void {
   }
 
   win.on('closed', () => {
+    ipcMain.removeListener('window:theme', onThemeMsg)
+    nativeTheme.removeListener('updated', onNativeUpdated)
     setMainWindow(null)
     // 隐藏的 PDF 渲染窗口会让 Windows/Linux 的 window-all-closed 永远不触发，主窗口关闭时必须一起销毁
     destroyPdfRenderer()
@@ -301,6 +321,7 @@ if (process.env.EWB_GRADE_LAB && !app.isPackaged) {
 
     recoverInterruptedPapers()
     recoverInterruptedGrading()
+    sweepPasteDirs()   // 清掉上次遗留的粘贴截图临时目录（超过 1 小时的）
 
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false))
     session.defaultSession.setPermissionCheckHandler(() => false)
@@ -351,6 +372,7 @@ if (process.env.EWB_GRADE_LAB && !app.isPackaged) {
   })
 
   app.on('before-quit', () => {
+    try { flushPendingRemovals() } catch { /* 退出前尽力而为 */ }   // 还在「可撤销」几秒里的删除，退出前立刻做完
     closeAllMcp()
     destroyPdfRenderer()
     closeDatabase()

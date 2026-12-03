@@ -10,7 +10,7 @@ import { PHOTO_EXT, friendlyPathErr, plainErr, studentName, today } from './grad
 import { useInvalidateGrading } from './useGrading'
 
 /** 一张待上传的照片：path 是本机路径；url 只有拖进来的才有（用来显示缩略图） */
-export interface Photo { key: string; path: string; name: string; url?: string; who: string; joinPrev: boolean; hint?: string; manualSplit?: boolean }
+export interface Photo { key: string; path: string; name: string; url?: string; who: string; joinPrev: boolean; hint?: string; manualSplit?: boolean; pasted?: boolean }
 
 /** who 的取值：'' 没选 / 学员编号 / 'new:名字' 当场新建 */
 const NEW = 'new:'
@@ -35,7 +35,7 @@ export async function pastedToPhotos(files: File[]): Promise<Photo[]> {
   for (const f of files) {
     if (!f.type.startsWith('image/')) continue
     const r = await grading.pastedImage(new Uint8Array(await f.arrayBuffer()))
-    out.push({ key: `ph${++seq}`, path: r.path, name: r.name, url: URL.createObjectURL(f), who: '', joinPrev: false })
+    out.push({ key: `ph${++seq}`, path: r.path, name: r.name, url: URL.createObjectURL(f), who: '', joinPrev: false, pasted: true })
   }
   return out
 }
@@ -104,6 +104,19 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
   const tried = useRef(new Set<string>())
   const { data: prefs } = useQuery({ queryKey: ['grading', 'prefs'], queryFn: () => grading.prefsGet(), enabled: open })
   const prefApplied = useRef(false)
+  const photosRef = useRef<Photo[]>([])
+  photosRef.current = photos
+
+  // 弹窗关掉（取消、传完、卸载）：缩略图地址收回；粘贴来的临时截图删掉（传成功时主进程已删，再删一次无妨）
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      const cur = photosRef.current
+      cur.forEach(p => { if (p.url) URL.revokeObjectURL(p.url) })
+      const pasted = cur.filter(p => p.pasted).map(p => p.path)
+      if (pasted.length) void grading.discardPasted(pasted).catch(() => undefined)
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -172,6 +185,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
   }, [photos.length, mode, open])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const addPaths = (ps: Photo[]) => setPhotos(cur => {
+    ps.forEach(p => { if (p.url && cur.some(c => c.path === p.path)) URL.revokeObjectURL(p.url) })   // 重复添加的那张不会显示，地址收回
     const next = [...cur, ...ps.filter(p => !cur.some(c => c.path === p.path))]
     return mode === 'many' ? autoJoin(next) : next
   })
@@ -187,7 +201,13 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
     if (ph.length) addPaths(ph)
     else if (e.dataTransfer.files.length) message.warning('只能放 jpg、png、heic 格式的照片')
   }
-  const remove = (key: string) => setPhotos(cur => { const n = cur.filter(p => p.key !== key); return mode === 'many' ? autoJoin(n) : n })
+  const remove = (key: string) => {
+    const gone = photosRef.current.find(p => p.key === key)
+    if (gone?.url) URL.revokeObjectURL(gone.url)
+    if (gone?.pasted) void grading.discardPasted([gone.path]).catch(() => undefined)
+    removeFrom(key)
+  }
+  const removeFrom = (key: string) => setPhotos(cur => { const n = cur.filter(p => p.key !== key); return mode === 'many' ? autoJoin(n) : n })
 
   /** 相邻同一个人且还没满 6 张 → 默认并成一份；已并的跟着上一张换人；老师手动拆开的不再自动并 */
   function autoJoin(list: Photo[]): Photo[] {
