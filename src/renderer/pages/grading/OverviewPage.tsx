@@ -12,6 +12,7 @@ import { daysAgo, pct, studentName, today } from './gradingText'
 import { useStudents } from './useGrading'
 import { GradingTabs } from './StudentsPage'
 import { CourseLines } from './ResultPanels'
+import { MonthTrend, PresentFrame, Spotlight, usePresent, type SpotItem } from '../../components/present/PresentContext'
 
 type Range = '90' | 'term' | 'custom'
 
@@ -49,6 +50,40 @@ export default function OverviewPage() {
     queryFn: () => grading.overview({ from, to, subject, studentIds: ids.length ? ids : undefined })
   })
   const maxMonth = Math.max(0.01, ...(data?.byMonth ?? []).map(m => m.wrongRate))
+
+  // 投屏模式（开会讲学情）：大字结论 + 知识点聚光灯；只用这页已有的真实数据
+  const present = usePresent()
+  if (present.active && data && data.paperCount > 0 && data.kps.length > 0) {
+    const months = data.byMonth.map(m => ({ label: `${Number(m.month.slice(5))}月`, rate: m.wrongRate }))
+    const items: SpotItem[] = data.kps.slice(0, 10).map(k => {
+      const d = k.prevWrongRate == null ? null : k.wrongRate - k.prevWrongRate
+      return {
+        key: k.kp,
+        title: k.kpName,
+        sub: <>
+          <span>{k.wrongStudents} / {k.students} 位学员错过</span>
+          {d == null ? <span>上一段时间没有数据，没法比</span> : Math.abs(d) < 0.02 ? <span>和上次差不多</span>
+            : <span className={d > 0 ? 'ewb-spot__up' : 'ewb-spot__down'}>{d > 0 ? '↑ 比上次多' : '↓ 比上次少'}了 {Math.round(Math.abs(d) * 100)} 个百分点</span>}
+        </>,
+        value: pct(k.wrongRate), valueLabel: '错误率', bar: k.wrongRate,
+        detail: <>
+          {k.plain && <div className="ewb-spot__box"><div className="ewb-spot__lab">这个知识点考什么</div>{k.plain}</div>}
+          <div className="ewb-spot__ev">
+            <MonthTrend label="这段时间每个月整体的错误率" points={months} />
+            <div className="ewb-spot__box ewb-spot__box--line"><div className="ewb-spot__lab">上一段 → 这一段</div>{k.prevWrongRate == null ? '上一段没有数据' : `${pct(k.prevWrongRate)} → ${pct(k.wrongRate)}`}</div>
+          </div>
+          <div className="ewb-spot__course"><CourseLines courses={k.courses} empty="还没有对应的机构课程" /></div>
+        </>
+      }
+    })
+    return (
+      <PresentFrame
+        meta={`${def.name}学情总览 · ${data.from} 到 ${data.to} · ${data.studentCount} 位学员 · ${data.paperCount} 份卷子`}
+        headline={<>{data.paperCount} 份卷子里，最该加练的是<br /><b>「{data.kps[0].kpName}」</b></>}>
+        <Spotlight items={items} testid="grading-spotlight" />
+      </PresentFrame>
+    )
+  }
 
   return (
     <>

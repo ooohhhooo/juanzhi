@@ -24,7 +24,7 @@ export default function Dashboard() {
           { key: 'compare', label: '同比', children: <CompareTab /> },
           { key: 'kpcompare', label: '知识点对比', children: <KpCompareTab /> },
           { key: 'hot', label: '重难点', children: <HotTab /> },
-          { key: 'course', label: '课程对照', children: <CourseTab /> }
+          { key: 'course', label: '课程覆盖', children: <CourseTab /> }
         ]} />
     </Page>
   )

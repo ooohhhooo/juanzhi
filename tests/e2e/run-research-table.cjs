@@ -145,7 +145,7 @@ async function main() {
   // ───── 看板跳转链接 ─────
   await setFilter({ grade: '4' }, '#/dashboard')
   await page.waitForSelector('[data-testid=dashboard]', { timeout: 30000 })
-  await page.getByRole('tab', { name: '课程对照' }).click()
+  await page.getByRole('tab', { name: '课程覆盖' }).click()
   await T('course-view-compare').click()
   await T('compare-textbook').waitFor({ timeout: 15000 })
   await T('compare-go-research').click()

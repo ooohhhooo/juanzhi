@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, Menu, protocol, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session } from 'electron'
+import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import fs from 'node:fs'
@@ -29,6 +30,7 @@ import { getMainWindow, setMainWindow } from './window'
 import { cancelCourseJobs } from './course/service'
 import { APP_ID, PRODUCT_NAME, WINDOW_TITLE } from './brand'
 import { buildMacMenuTemplate } from './menu-template'
+import { chromeKind } from './window-chrome'
 import { cliArgvOf } from './cli/args'
 import { initLogging } from './log'
 import { installAiObservers } from './ai/observe'
@@ -101,20 +103,46 @@ function isOwnEntry(target: string): boolean {
   }
 }
 
+/**
+ * 窗口外观三种：
+ *  - mac：隐藏标题栏（交通灯放在左侧栏顶部）+ vibrancy 'sidebar' 毛玻璃，中间白画布由页面自己画成不透明；
+ *  - win11：titleBarStyle 'hidden' + titleBarOverlay（窗口控制按钮叠在右上角，颜色跟随主题）+ Mica 材质；
+ *  - plain：Windows 10 及更早、Linux：系统标题栏，纯色底，不用透明材质（Win10 不支持 Mica）。
+ * 页面通过 preload 里的 --ewb-chrome 参数知道是哪一种（html[data-chrome]），据此留出拖动区和让位。
+ */
+const TITLE_BAR_H = 40
+function overlayFor(dark: boolean): { color: string; symbolColor: string; height: number } {
+  return { color: '#00000000', symbolColor: dark ? '#ECEBF7' : '#1C1B2E', height: TITLE_BAR_H }
+}
+
 function createWindow(): void {
+  const kind = chromeKind(process.platform, os.release())
+  const dark = nativeTheme.shouldUseDarkColors
+  const chromeOpts: Electron.BrowserWindowConstructorOptions =
+    kind === 'mac' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 18 }, vibrancy: 'sidebar', visualEffectState: 'followWindow', backgroundColor: '#00000000' }
+    : kind === 'win11' ? { titleBarStyle: 'hidden', titleBarOverlay: overlayFor(dark), backgroundMaterial: 'mica', backgroundColor: '#00000000' }
+    : { backgroundColor: dark ? '#141427' : '#ECECF1' }
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 900,
     minHeight: 600,
     title: WINDOW_TITLE,
-    backgroundColor: '#ffffff',
+    ...chromeOpts,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       sandbox: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      additionalArguments: [`--ewb-chrome=${kind}`]
     }
+  })
+  // 页面里选了浅色 / 深色 / 跟随系统：毛玻璃材质和 Windows 控制按钮颜色要一起换（ipcMain.on，不走 handle，不进 IPC 分类表）
+  ipcMain.removeAllListeners('window:theme')
+  ipcMain.on('window:theme', (_e, pref: unknown) => {
+    if (pref !== 'light' && pref !== 'dark' && pref !== 'system') return
+    nativeTheme.themeSource = pref
+    if (kind === 'win11' && !win.isDestroyed()) { try { win.setTitleBarOverlay(overlayFor(nativeTheme.shouldUseDarkColors)) } catch { /* 窗口刚关闭 */ } }
   })
   setMainWindow(win)
 

@@ -2,7 +2,14 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 const ALLOWED_CHANNELS = ['data:changed', 'job:progress', 'ai:chunk', 'data:progress', 'similar:progress', 'update:state', 'course:progress', 'datasets:progress', 'menu:navigate', 'agent-outputs:changed', 'agent:event', 'grading:done', 'grading:open']
 
+// 窗口外观（mac 毛玻璃 / win11 Mica / plain 纯色），主进程用 additionalArguments 传入
+const chromeArg = process.argv.find(a => a.startsWith('--ewb-chrome='))?.slice('--ewb-chrome='.length)
+const chrome: 'mac' | 'win11' | 'plain' = chromeArg === 'mac' || chromeArg === 'win11' ? chromeArg : 'plain'
+
 const api = {
+  windowChrome: chrome,
+  /** 把页面选的外观（light / dark / system）告诉主窗口，毛玻璃和 Windows 控制按钮跟着换 */
+  setWindowTheme: (pref: 'light' | 'dark' | 'system'): void => ipcRenderer.send('window:theme', pref),
   // 对真实 File 对象取路径，并向主进程登记：导入只接受登记过的路径（页面脚本伪造不了 File 的真实路径）
   getPathForFile: (file: File): string => {
     const p = webUtils.getPathForFile(file)

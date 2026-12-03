@@ -197,12 +197,17 @@ export default function QuestionForm(p: Props) {
       </div>
 
       <div className="ewb-rev-actions">
-        <Btn tone="primary" icon={Check} data-testid="confirm-q" onClick={p.onConfirm}>
-          {q.reviewed ? '已确认' : '确认'}{p.hasNext ? ' · 下一题' : ''}（Enter）
-        </Btn>
         <Tooltip title="这道题其实是两道题（AI 把它们并在一起了）时用：把内容分到两道题里"><Btn tone="secondary" icon={Scissors} data-testid="split-q" disabled={p.busy} onClick={p.onSplit}>拆成两题</Btn></Tooltip>
         <Tooltip title="本题和下一题其实是同一道题（AI 把它切开了）时用"><Btn tone="secondary" icon={Combine} data-testid="merge-q" disabled={!p.hasNext || p.busy} onClick={p.onMerge}>与下一题合并</Btn></Tooltip>
         <Btn tone="danger" icon={Trash2} disabled={p.busy} onClick={() => modal.confirm({ title: '删除这道题？', content: '删除后不可恢复。', okText: '删除', okButtonProps: { danger: true }, cancelText: '取消', onOk: p.onRemove })}>删除</Btn>
+      </div>
+
+      {/* 右栏底部固定：改动自动保存，确认并跳下一题 */}
+      <div className="ewb-rev-foot" data-testid="rev-foot">
+        <span className="ewb-rev-foot__saved" data-testid="rev-saved" data-saving={p.localEdits ? '1' : '0'}>{p.localEdits ? '正在保存…' : '已自动保存'}</span>
+        <Btn tone="primary" icon={Check} data-testid="confirm-q" onClick={p.onConfirm}>
+          {q.reviewed ? '已确认' : '确认'}{p.hasNext ? '并下一题' : ''} <kbd>Enter</kbd>
+        </Btn>
       </div>
 
       <Modal

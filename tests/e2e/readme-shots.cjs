@@ -233,7 +233,7 @@ async function main() {
     await page.evaluate(v => window.api.settings.set('ui_stats_filter', v), { grade: '4' })
     await page.reload(); await page.waitForSelector('[data-testid=dropzone]', { timeout: 30000 }).catch(() => {})
     await goto('#/dashboard'); await T('dashboard').waitFor({ timeout: 30000 })
-    await page.getByRole('tab', { name: '课程对照' }).click()
+    await page.getByRole('tab', { name: '课程覆盖' }).click()
     await sleep(3000)
     await shot('course', 1200)
   }

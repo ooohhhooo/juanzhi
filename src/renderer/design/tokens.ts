@@ -227,12 +227,14 @@ export const radius = { sm: 8, md: 12, lg: 18, xl: 24, pill: 999 } as const
 export const layout = { maxWidth: 1240, readingMeasure: '68em', siderWidth: 84, canvasGap: 16 } as const
 
 export const motion = {
-  /** 状态过渡 */
-  fast: 150,
-  base: 200,
-  /** 标志动效：拇指索引「翻页」横向滑入 */
+  /** 四档时长：瞬时（按下、悬停反馈）/ 轻快（小控件状态）/ 标准（展开、面板、页面淡入）/ 舒展（分数滚动、聚光灯切换） */
+  instant: 90,
+  fast: 160,
+  base: 240,
+  slow: 360,
+  /** 标志动效：拇指索引「翻页」横向滑入（同标准档） */
   page: 240,
-  /** 指数缓出 */
+  /** 统一曲线：指数缓出 */
   ease: 'cubic-bezier(0.16, 1, 0.3, 1)'
 } as const
 
@@ -278,8 +280,10 @@ function staticVars(): string[] {
     v('reading-measure', layout.readingMeasure),
     v('sider-w', `${layout.siderWidth}px`),
     v('canvas-gap', `${layout.canvasGap}px`),
+    v('t-instant', `${motion.instant}ms`),
     v('t-fast', `${motion.fast}ms`),
     v('t-base', `${motion.base}ms`),
+    v('t-slow', `${motion.slow}ms`),
     v('t-page', `${motion.page}ms`),
     v('ease', motion.ease)
   ]
@@ -298,7 +302,7 @@ export function cssVariablesText(): string {
 // ───────────────────────────── 2) AntD 主题 ─────────────────────────────
 
 /** AntD 全局 token + 组件 token。目标：界面上看不出默认 AntD。 */
-export function antdTheme(mode: Mode): ThemeConfig {
+export function antdTheme(mode: Mode, reducedMotion = false): ThemeConfig {
   const p = palettes[mode]
   const dark = mode === 'dark'
   return {
@@ -377,9 +381,11 @@ export function antdTheme(mode: Mode): ThemeConfig {
       boxShadowTertiary: 'none',
       motionDurationFast: `${motion.fast / 1000}s`,
       motionDurationMid: `${motion.base / 1000}s`,
-      motionDurationSlow: `${motion.base / 1000}s`,
+      motionDurationSlow: `${motion.slow / 1000}s`,
       motionEaseOut: motion.ease,
-      motionEaseInOut: motion.ease
+      motionEaseInOut: motion.ease,
+      // 「减少界面动效」：关掉 AntD 全部过渡动画
+      motion: !reducedMotion
     },
     components: {
       Layout: { bodyBg: p.paper, headerBg: p.paper, siderBg: p.paper2, triggerBg: p.paper2, triggerColor: p.ink2 },
@@ -518,6 +524,8 @@ export function antdTheme(mode: Mode): ThemeConfig {
         borderRadiusSM: radius.pill,
         borderRadiusLG: radius.pill
       },
+      // 难度星星：主色（不再用 AntD 默认的亮黄）；没点亮的用细线色
+      Rate: { starColor: p.primary, starBg: p.line },
       Alert: { borderRadiusLG: radius.lg, defaultPadding: '8px 14px', withDescriptionPadding: '12px 16px' },
       Card: { borderRadiusLG: radius.lg, headerBg: 'transparent', headerFontSize: fontSizes.lg, colorBorderSecondary: p.line, boxShadowTertiary: 'none', actionsBg: p.paper2 },
       Collapse: { headerBg: p.paper2, contentBg: p.page, borderRadiusLG: radius.lg },

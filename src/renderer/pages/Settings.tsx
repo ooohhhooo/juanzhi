@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { App, Descriptions, Select, Switch } from 'antd'
+import { App, Descriptions, Segmented, Select, Switch } from 'antd'
 import { BookOpen, CircleHelp, ScanSearch, Settings as SettingsIcon, Monitor, Plug, Info, Cpu, Database, MessageSquareText, Terminal, ShieldCheck, ListTree, type LucideIcon } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -44,7 +44,7 @@ export default function Settings() {
   const [params] = useSearchParams()
   const [adminOpen, setAdminOpen] = useAdminOpen()
   const [showCodes, setShowCodes] = useShowCodes()
-  const { bigText, setBigText } = useTheme()
+  const { bigText, setBigText, motionPref, setMotionPref, reducedMotion } = useTheme()
   const { message } = App.useApp()
   const qc = useQueryClient()
   const [scanning, setScanning] = useState(false)
@@ -100,7 +100,14 @@ export default function Settings() {
             <div className="ewb-rep-row" style={{ gap: 8 }}>
               <label className="ewb-rep-switchlabel"><Switch data-testid="big-text-switch" checked={bigText} onChange={v => setBigText(v)} /> <span data-testid="big-text-label">投屏大字</span></label>
             </div>
-            {note('投屏讲解时打开，整个界面放大到 115%。只记在这台电脑上。')}
+            {note('投屏讲解时打开，整个界面放大到 115%。只记在这台电脑上。（要开会讲学情，用侧栏的「投屏」更方便：临时放大，不改这个设置。）')}
+            <div className="ewb-rep-row" style={{ gap: 8, marginTop: 12 }}>
+              <span id="motion-label">减少界面动效</span>
+              <Segmented size="small" aria-labelledby="motion-label" data-testid="motion-pref" value={motionPref} onChange={v => setMotionPref(v as 'system' | 'on' | 'off')}
+                options={[{ value: 'system', label: '跟随系统' }, { value: 'on', label: '减少' }, { value: 'off', label: '保留' }]} />
+              <span data-testid="motion-state" data-reduced={reducedMotion ? '1' : '0'} className="ewb-rep-note" style={{ margin: 0 }}>{reducedMotion ? '当前：已减少' : '当前：保留动效'}</span>
+            </div>
+            {note('打开后，页面切换、分数滚动、聚光灯等动画都会关掉。默认跟随系统的「减少动态效果」。')}
             <div style={{ marginTop: 12 }} data-testid="settings-theme"><ThemeSwitch /></div>
           </Panel>
         </div>
@@ -108,8 +115,8 @@ export default function Settings() {
           <Panel title="启动页">
             <Descriptions column={1} size="small">
               <Descriptions.Item label="打开卷知时先进入">
-                <Select size="small" style={{ width: 140 }} data-testid="start-page" value={startPage === 'assistant' ? 'assistant' : 'library'}
-                  options={[{ value: 'library', label: '试卷库' }, { value: 'assistant', label: '助手' }]}
+                <Select size="small" style={{ width: 170 }} data-testid="start-page" value={startPage === 'assistant' || startPage === 'last' ? startPage : 'library'}
+                  options={[{ value: 'library', label: '试卷库' }, { value: 'assistant', label: '助手' }, { value: 'last', label: '上次用的页面' }]}
                   onChange={async v => { await window.api.settings.set('start_page', v); qc.invalidateQueries({ queryKey: ['settings', 'start_page'] }); message.success('下次打开卷知时生效') }} />
               </Descriptions.Item>
             </Descriptions>

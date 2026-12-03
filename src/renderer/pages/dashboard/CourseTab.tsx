@@ -20,7 +20,7 @@ import '../../design/page-course.css'
 const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`)
 
 /**
- * 看板「课程对照」页签（M9 §1.7）：容易出错的考点 → 对应课程 / 体系 × 级别交叉 / 常考但课程没覆盖 / 家长沟通建议。
+ * 看板「课程覆盖」页签（M9 §1.7）：容易出错的考点 → 对应课程 / 体系 × 级别交叉 / 常考但课程没覆盖 / 家长沟通建议。
  * 数字全部由程序算；课程对应是 AI 匹配的建议（每条都有课程原文依据），老师随时可以改，改过的不会被重新匹配覆盖。
  * “易错”指的是卷子上常见的易错点：软件里没有学生成绩，所以界面里说“容易出错”，不说“丢分”。
  */
@@ -29,7 +29,7 @@ export default function CourseTab() {
   return (
     <div data-testid="course-tab-root">
       <Segmented value={view} onChange={v => setView(v as 'main' | 'compare')} style={{ marginBottom: 12 }} data-testid="course-view-switch"
-        options={[{ value: 'main', label: <span data-testid="course-view-main">课程对照</span> }, { value: 'compare', label: <span data-testid="course-view-compare">机构课程 vs 学校教材</span> }]} />
+        options={[{ value: 'main', label: <span data-testid="course-view-main">对应的课</span> }, { value: 'compare', label: <span data-testid="course-view-compare">机构课程 vs 学校教材</span> }]} />
       {view === 'main' ? <CourseMain /> : <CompareTextbook />}
     </div>
   )

@@ -1,6 +1,9 @@
 interface CardTemplateInfo { id: string; name: string; scene: string; accent: string }
 interface ElectronAPI {
   getPathForFile(file: File): string
+  /** 窗口外观：mac 毛玻璃 / win11 Mica / plain 纯色（preload 从主进程参数读） */
+  windowChrome: 'mac' | 'win11' | 'plain'
+  setWindowTheme(pref: 'light' | 'dark' | 'system'): void
   papers: {
     /** subject：导入到哪个学科（不写 = 英语） */
     import(paths: string[], opts?: { allowDuplicates?: string[]; subject?: import('../shared/subject').SubjectId }): Promise<ImportResult[]>

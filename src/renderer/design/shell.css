@@ -1,0 +1,148 @@
+/*
+ * 外壳与全局（1.7.2）：窗口毛玻璃外框、拖动区、动效基础、侧栏底部、命令面板、快捷键帮助、投屏模式。
+ * 颜色全部读 --ewb-*；动画时长只用四档变量（--ewb-t-instant 90 / --ewb-t-fast 160 / --ewb-t-base 240 / --ewb-t-slow 360），曲线 --ewb-ease。
+ */
+
+/* ───────────── 窗口外框 ─────────────
+ * html[data-chrome]：mac = 毛玻璃（vibrancy）+ 交通灯在侧栏顶部；win11 = Mica + 右上角系统控制按钮；plain = 纯色（Windows 10 及更早、Linux、浏览器预览）。
+ * 中间白色画布（.ewb-main）永远 100% 不透明，只有周边的灰色外框和侧栏是半透明。 */
+html.ewb-design[data-chrome="mac"], html.ewb-design[data-chrome="mac"] body,
+html.ewb-design[data-chrome="win11"], html.ewb-design[data-chrome="win11"] body { background: transparent; }
+html.ewb-design[data-chrome="mac"] .ewb-shell { background: color-mix(in srgb, var(--ewb-paper) 58%, transparent); }
+html.ewb-design[data-chrome="win11"] .ewb-shell { background: color-mix(in srgb, var(--ewb-paper) 50%, transparent); padding-top: 40px; }
+html.ewb-design[data-chrome="mac"] .ewb-main, html.ewb-design[data-chrome="win11"] .ewb-main { box-shadow: 0 0 0 1px var(--ewb-line); }
+/* 交通灯（左上角，约 y 18–30）压在侧栏顶部：侧栏内容整体下移，不盖住学科切换 */
+html.ewb-design[data-chrome="mac"] .ewb-contents { padding-top: 44px; }
+
+/* 顶部可拖动条：只盖在画布外面那圈空白上；侧栏本身也能拖，按钮、输入框设成不可拖 */
+.ewb-drag { display: none; }
+html.ewb-design[data-chrome="mac"] .ewb-drag, html.ewb-design[data-chrome="win11"] .ewb-drag { display: block; position: fixed; top: 0; left: 0; right: 0; height: var(--ewb-canvas-gap); z-index: 5; -webkit-app-region: drag; }
+html.ewb-design[data-chrome="win11"] .ewb-drag { height: 40px; right: 140px; }
+html.ewb-design[data-chrome="mac"] .ewb-sider, html.ewb-design[data-chrome="win11"] .ewb-sider { -webkit-app-region: drag; }
+.ewb-sider :is(button, a, input, select, textarea, [role="button"]) { -webkit-app-region: no-drag; }
+
+/* ───────────── 动效基础 ───────────── */
+/* 按钮按下：缩一点点（瞬时档） */
+html.ewb-design .ant-btn:not(:disabled):active, html.ewb-design .ewb-contents__link:active, html.ewb-design .ewb-contents__search:active, html.ewb-design .ewb-present-bar__btn:not(:disabled):active { transform: scale(0.98); }
+html.ewb-design .ant-btn, html.ewb-design .ewb-contents__link, html.ewb-design .ewb-contents__search { transition-property: background-color, border-color, color, box-shadow, transform; }
+html.ewb-design .ant-btn { transition-duration: var(--ewb-t-fast); }
+
+/* 页面切换：React 19.3 <ViewTransition>，160–240ms 淡入（旧页不做退场动画） */
+::view-transition-old(.ewb-vt-enter) { animation: none; display: none; }
+::view-transition-new(.ewb-vt-enter) { animation: ewb-vt-in var(--ewb-t-base) var(--ewb-ease) both; }
+@keyframes ewb-vt-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* 减少界面动效（设置里的开关，或系统的「减少动态效果」）：关掉全部过渡和动画 */
+html[data-reduced-motion="true"] *, html[data-reduced-motion="true"] *::before, html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}
+html[data-reduced-motion="true"]::view-transition-group(*), html[data-reduced-motion="true"]::view-transition-old(*), html[data-reduced-motion="true"]::view-transition-new(*) { animation: none !important; }
+
+/* 键帽 */
+html.ewb-design kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: var(--ewb-page); border: 1px solid var(--ewb-line); border-bottom-width: 2px; color: var(--ewb-ink-2); font-family: var(--ewb-font); font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* ───────────── 侧栏：搜索入口、投屏、批改中 ───────────── */
+.ewb-contents__top { margin-bottom: var(--ewb-sp-3); }
+.ewb-contents__search { all: unset; box-sizing: border-box; cursor: pointer; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 5px; border-radius: var(--ewb-r-lg); color: var(--ewb-ink-2); border: 1px solid var(--ewb-line); background: color-mix(in srgb, var(--ewb-page) 70%, transparent); }
+.ewb-contents__search:hover { background: var(--ewb-primary-soft); border-color: var(--ewb-primary); color: var(--ewb-primary); }
+.ewb-contents__search:focus-visible { outline: 2px solid var(--ewb-primary); outline-offset: 2px; }
+.ewb-contents__search-t { font-size: var(--ewb-fs-sm); font-weight: 600; line-height: 1.2; }
+.ewb-contents__search-k { font-size: 11px; line-height: 1.2; font-variant-numeric: tabular-nums; opacity: 0.85; }
+.ewb-contents__link--cast { background: var(--ewb-primary-soft); }
+.ewb-contents__link--cast .ewb-contents__tag { color: var(--ewb-primary-active); font-weight: 700; }
+:root[data-theme="dark"] .ewb-contents__link--cast .ewb-contents__tag { color: var(--ewb-primary); }
+.ewb-contents__ring::before { background: var(--ewb-page); }
+
+/* ───────────── 命令面板 ───────────── */
+.ewb-palette .ant-modal-content { padding: 0; border-radius: var(--ewb-r-lg); overflow: hidden; }
+.ewb-palette__input.ant-input { padding: 14px 18px; font-size: var(--ewb-fs-lg); border-bottom: 1px solid var(--ewb-line); border-radius: 0; }
+.ewb-palette__list { max-height: 380px; overflow-y: auto; padding: 6px 8px 8px; }
+.ewb-palette__group { padding: 10px 10px 4px; font-size: var(--ewb-fs-sm); font-weight: 600; color: var(--ewb-ink-2); }
+.ewb-palette__item { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: var(--ewb-r-md); cursor: pointer; color: var(--ewb-ink); }
+.ewb-palette__item svg { color: var(--ewb-primary); flex: none; }
+.ewb-palette__item[aria-selected="true"] { background: var(--ewb-primary-soft); }
+.ewb-palette__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ewb-palette__hint { font-size: var(--ewb-fs-sm); color: var(--ewb-ink-2); font-variant-numeric: tabular-nums; }
+.ewb-palette__empty { margin: 0; padding: 24px 12px; text-align: center; color: var(--ewb-ink-2); }
+.ewb-palette__foot { display: flex; gap: var(--ewb-sp-4); padding: 8px 18px; border-top: 1px solid var(--ewb-line); font-size: var(--ewb-fs-sm); color: var(--ewb-ink-2); }
+
+/* ───────────── 快捷键帮助 ───────────── */
+.ewb-keylist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ewb-sp-3); }
+.ewb-keylist li { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: var(--ewb-sp-3); }
+.ewb-keylist__keys { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+
+/* ───────────── 示例数据小标签 ───────────── */
+.ewb-sampletag { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: var(--ewb-sp-2) 0 0; font-size: var(--ewb-fs-sm); color: var(--ewb-ink-2); }
+.ewb-sampletag__pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: var(--ewb-r-pill); border: 1px solid var(--ewb-line-strong); color: var(--ewb-ink); font-weight: 600; }
+.ewb-sampletag .ant-btn { height: 24px; padding: 0 8px; font-size: var(--ewb-fs-sm); }
+
+/* ───────────── 设置：分段器不拉满 ───────────── */
+.ewb-themeswitch { align-items: flex-start; }
+.ewb-themeswitch__opts { display: inline-grid; grid-template-columns: repeat(3, auto); }
+
+/* ───────────── 投屏模式 ─────────────
+ * 侧栏收起、字号 125%、隐藏编辑 / 删除 / 导出 / 筛选、分隔线加深到 --ewb-line-strong。只是临时放大，不动「投屏大字」设置。 */
+html.ewb-design[data-present="1"] { zoom: 1.25; --ewb-vh: calc(100vh / 1.25); --ewb-line: var(--ewb-line-strong); }
+html.ewb-design[data-present="1"] .ewb-sider, html.ewb-design[data-present="1"] .ewb-page--filter, html.ewb-design[data-present="1"] .ewb-page--tabs,
+html.ewb-design[data-present="1"] .ewb-nopresent, html.ewb-design[data-present="1"] [data-testid="sample-banner"], html.ewb-design[data-present="1"] .ewb-sampletag { display: none !important; }
+html.ewb-design[data-present="1"] .ewb-shell { padding-left: var(--ewb-canvas-gap); }
+html.ewb-design[data-present="1"] .ewb-drag { display: none; }
+
+.ewb-present-bar { white-space: nowrap; width: max-content; max-width: calc(100vw - 48px); position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: var(--ewb-sp-4); padding: 8px 12px 8px 18px; border-radius: var(--ewb-r-pill); background: rgba(28, 27, 46, 0.88); color: #fff; font-size: var(--ewb-fs-md); font-weight: 600; box-shadow: 0 12px 30px rgba(28, 27, 46, 0.25); backdrop-filter: blur(12px); }
+.ewb-present-bar__btn { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: var(--ewb-r-pill); transition: background-color var(--ewb-t-instant) var(--ewb-ease), transform var(--ewb-t-instant) var(--ewb-ease); }
+.ewb-present-bar__btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.ewb-present-bar__btn:disabled { opacity: 0.4; cursor: default; }
+.ewb-present-bar__btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.ewb-present-bar__btn--dim { opacity: 0.8; }
+.ewb-present-bar kbd { background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.25); }
+.ewb-present-bar__sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.25); }
+.ewb-present-bar__pg { font-variant-numeric: tabular-nums; min-width: 52px; text-align: center; }
+
+.ewb-present { padding-bottom: 96px; }
+.ewb-present__bar0 { display: flex; justify-content: space-between; align-items: center; gap: var(--ewb-sp-4); color: var(--ewb-ink-2); font-size: var(--ewb-fs-md); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ewb-present__live { display: inline-flex; align-items: center; gap: 8px; color: var(--ewb-primary); white-space: nowrap; }
+.ewb-present__live i { width: 9px; height: 9px; border-radius: 50%; background: var(--ewb-primary); box-shadow: 0 0 0 5px color-mix(in srgb, var(--ewb-primary) 18%, transparent); }
+.ewb-present__h1 { margin: var(--ewb-sp-4) 0 var(--ewb-sp-5); font-size: 32px; line-height: 1.3; font-weight: 700; letter-spacing: -0.3px; color: var(--ewb-ink); text-wrap: balance; }
+.ewb-present__h1 b { color: var(--ewb-primary); font-weight: 700; }
+
+.ewb-spot { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.ewb-spot__it { display: grid; grid-template-columns: 56px minmax(0, 1fr) 220px; gap: 10px 22px; align-items: center; padding: 14px 24px; border-radius: 24px; border: 1.5px solid var(--ewb-line); background: var(--ewb-page); cursor: pointer; transition: opacity var(--ewb-t-slow) var(--ewb-ease), box-shadow var(--ewb-t-slow) var(--ewb-ease), border-color var(--ewb-t-slow) var(--ewb-ease), transform var(--ewb-t-slow) var(--ewb-ease); }
+.ewb-spot__it.is-dim { opacity: 0.34; }
+.ewb-spot__it.is-current { cursor: default; border: 2px solid var(--ewb-primary); box-shadow: 0 0 0 8px color-mix(in srgb, var(--ewb-primary) 10%, transparent), 0 24px 60px rgba(28, 27, 46, 0.12); transform: scale(1.01); padding: 18px 28px; }
+.ewb-spot__rk { font-size: 36px; font-weight: 700; color: var(--ewb-line-strong); text-align: center; font-variant-numeric: tabular-nums; }
+.is-current .ewb-spot__rk { color: var(--ewb-primary); }
+.ewb-spot__kp { font-size: 24px; font-weight: 700; line-height: 1.3; }
+.ewb-spot__sub { margin-top: 4px; font-size: var(--ewb-fs-md); color: var(--ewb-ink-2); display: flex; gap: 6px 16px; flex-wrap: wrap; }
+.ewb-spot__pct { text-align: right; }
+.ewb-spot__pct b { font-size: 40px; line-height: 1; font-weight: 700; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.ewb-spot__pct small { display: block; font-size: var(--ewb-fs-sm); color: var(--ewb-ink-2); margin-top: 2px; }
+.ewb-spot__track { display: block; margin-top: 8px; height: 10px; border-radius: 10px; background: var(--ewb-note); overflow: hidden; }
+.ewb-spot__track i { display: block; height: 100%; border-radius: 10px; background: var(--ewb-red); }
+.ewb-spot__it[data-tone="primary"] .ewb-spot__track i { background: var(--ewb-primary); }
+.ewb-spot__detail { grid-column: 2 / 4; display: grid; gap: var(--ewb-sp-3); margin-top: 4px; }
+.ewb-spot__up { color: var(--ewb-red-ink); font-weight: 700; }
+.ewb-spot__down { color: var(--ewb-ok); font-weight: 700; }
+.ewb-spot__ev { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--ewb-sp-4); align-items: start; }
+.ewb-spot__box { border-radius: 16px; background: var(--ewb-note); padding: 12px 16px; font-size: var(--ewb-fs-md); }
+.ewb-spot__box .ewb-spot__lab { font-size: var(--ewb-fs-sm); color: var(--ewb-ink-2); font-weight: 600; margin-bottom: 6px; }
+.ewb-spot__box--line { background: transparent; border: 1px solid var(--ewb-line); }
+.ewb-spot__course { font-size: var(--ewb-fs-md); color: var(--ewb-ink-2); }
+.ewb-spot__course b { color: var(--ewb-primary); }
+.ewb-spot__trend svg { width: 100%; height: 72px; display: block; }
+.ewb-spot__trend text { fill: var(--ewb-ink-2); font-size: 12px; font-family: var(--ewb-font); }
+.ewb-spot__paper { background: var(--ewb-sheet); border-radius: 12px; padding: 8px; }
+
+/* 侧栏变高了（搜索、投屏、批改中）：收紧间距，常见窗口高度里「设置」不被挤出去 */
+.ewb-contents__brand { margin-bottom: var(--ewb-sp-3); }
+.ewb-contents__list { gap: 2px; }
+.ewb-contents__link { padding: 6px 0 5px; }
+.ewb-contents__foot { padding-top: var(--ewb-sp-2); }
+.ewb-contents { padding-bottom: var(--ewb-sp-3); }
+
+/* 深色：浮条换成浅色底，在深色画布上才看得清 */
+:root[data-theme="dark"] .ewb-present-bar { background: rgba(236, 235, 247, 0.94); color: #1C1B2E; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); }
+:root[data-theme="dark"] .ewb-present-bar kbd { background: rgba(28, 27, 46, 0.08); border-color: rgba(28, 27, 46, 0.3); color: #1C1B2E; }
+:root[data-theme="dark"] .ewb-present-bar__btn:hover:not(:disabled) { background: rgba(28, 27, 46, 0.1); }
+:root[data-theme="dark"] .ewb-present-bar__btn:focus-visible { outline-color: #1C1B2E; }
+:root[data-theme="dark"] .ewb-present-bar__sep { background: rgba(28, 27, 46, 0.25); }
