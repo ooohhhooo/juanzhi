@@ -144,8 +144,13 @@ export function registerGradingIpc(): void {
     if (!cur) throw new Error('找不到这份卷子')
     const patch = PatchSchema.parse(rawPatch)
     if (patch.subject && patch.subject !== cur.subject && isGradingActive(id)) throw new Error('这份卷子还在处理中，处理完再改学科')
+    const subjectChanged = !!patch.subject && patch.subject !== cur.subject
     updatePaperFields(id, patch)
-    if (patch.subject && patch.subject !== cur.subject) markSubjectFixed(id)   // 老师亲自改的，之后重新识别不再自动改
+    if (subjectChanged) {
+      markSubjectFixed(id)   // 老师亲自改的，之后重新识别不再自动改
+      // 在主进程里一步做完：改学科后马上清掉上一科读出的题、知识点和讲解，按新学科整份重读（不留「新学科显示旧内容」的中间状态）
+      retryGrading(id, { reread: true })
+    }
     notifyDataChanged('grading')
     return getPaper(id)
   })

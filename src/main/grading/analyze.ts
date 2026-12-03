@@ -7,9 +7,10 @@
 import type { ZodType, z } from 'zod'
 import type { CourseHit, ExplainParts, GradeItem, GradeResult } from '../../shared/grading.ts'
 import { subjectName } from '../../shared/subject.ts'
+import { isUnreadable } from './verdict.ts'
 import { extractJson, formatZodError } from '../parse/schema.ts'
 import {
-  ExplainOutSchema, KpOutSchema, TextOutSchema, buildWeakKps, chunkBySection, cleanPractice, cleanTags, clipText, coursesText, fallbackExplain, explainPartsOf, storeExplain,
+  ExplainOutSchema, KpOutSchema, TextOutSchema, fixUnreadClaims, buildWeakKps, chunkBySection, cleanPractice, cleanTags, clipText, coursesText, fallbackExplain, explainPartsOf, storeExplain,
   gradeInfo, goodKps, isWrongVerdict, itemLines, practiceKpLines, stripCodes, templateTexts, totalsText, weakLines, wrongLines
 } from './analyze-core.ts'
 import type { KpInfo, KpTag } from './analyze-core.ts'
@@ -141,9 +142,10 @@ export async function analyzePaper(input: AnalyzeInput, ctx: { signal: AbortSign
       summary = out.summary
     }
   }
-  const clean = (s: string, n: number): string => clipText(stripCodes(s, kpInfo), n)
+  const fixTexts = unreadFixer(items)
+  const clean = (s: string, n: number): string => clipText(stripCodes(fixTexts(s), kpInfo), n)
   return {
-    items: items.map(i => ({ id: i.id, kpMain: i.kpMain, kpSecondary: i.kpSecondary, qtype: i.qtype, explain: isWrongVerdict(i.verdict) ? storeExplain(explain.get(i.id) ?? fallbackParts(i), kpInfo) : '' })),
+    items: items.map(i => ({ id: i.id, kpMain: i.kpMain, kpSecondary: i.kpSecondary, qtype: i.qtype, explain: isWrongVerdict(i.verdict) ? storeExplain(fixUnreadParts(i, explain.get(i.id) ?? fallbackParts(i)), kpInfo) : '' })),
     weakKps,
     practice: practice.map(p => ({ ...p, questions: p.questions.map(q => ({ ...q, q: stripCodes(q.q, kpInfo), why: stripCodes(q.why, kpInfo) })) })),
     parentMessage: clean(parentMessage, 200),
@@ -151,13 +153,26 @@ export async function analyzePaper(input: AnalyzeInput, ctx: { signal: AbortSign
   }
 }
 
+/** 答案看不清的错题：讲解里的「没写 / 没答」改成「看不清」 */
+function fixUnreadParts(i: GradeItem, p: ExplainParts): ExplainParts {
+  if (!isUnreadable(i.studentAnswer)) return p
+  return { wrongAt: fixUnreadClaims(p.wrongAt), kp: fixUnreadClaims(p.kp), method: fixUnreadClaims(p.method), trick: p.trick }
+}
+/** 整卷的话术、总结：错题里有看不清的、又没有真正空着的，才把「没写」改成「看不清」（有真正没写的题时不能动） */
+function unreadFixer(items: GradeItem[]): (s: string) => string {
+  const wrong = items.filter(i => isWrongVerdict(i.verdict))
+  const hasUnread = wrong.some(i => isUnreadable(i.studentAnswer))
+  const hasBlank = wrong.some(i => String(i.studentAnswer ?? '').trim() === '')
+  return hasUnread && !hasBlank ? fixUnreadClaims : (s: string) => s
+}
 async function writeTexts(input: AnalyzeInput, items: GradeItem[], weakKps: GradeResult['weakKps'], kpInfo: Map<string, KpInfo>, deps: AnalyzeDeps, ctx: { signal: AbortSignal; names?: string[] }): Promise<{ parentMessage: string; summary: string }> {
   const msgs = build(deps, 'p8_grade_text', input.subject, {
     ...tplVars(input), TOTALS: totalsText(items), GOOD_KPS: goodKps(items, kpInfo),
     WEAK_KPS: weakLines(weakKps, items, input.studentCode, ctx.names ?? []), COURSES: coursesText(weakKps)
   })
   const out = await callJson(deps, 'grade-text', msgs, TextOutSchema, { paperId: input.paperId, signal: ctx.signal })
-  return { parentMessage: clipText(stripCodes(out.parentMessage, kpInfo), 200), summary: clipText(stripCodes(out.summary, kpInfo), 50) }
+  const fixTexts = unreadFixer(items)
+  return { parentMessage: clipText(stripCodes(fixTexts(out.parentMessage), kpInfo), 200), summary: clipText(stripCodes(fixTexts(out.summary), kpInfo), 50) }
 }
 
 /**

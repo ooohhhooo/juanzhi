@@ -102,9 +102,8 @@ export default function ResultPage() {
     try {
       await grading.paperUpdate(pid, { title: eTitle.trim(), examDate: eDate, scoreWritten: eScore.trim() || null, ...(changeSubject ? { subject: eSubject } : {}) })
       setEditOpen(false)
-      // 改了学科：按新学科把照片整份重新读一遍（上一科读出的题和知识点不能留）
+      // 改了学科：主进程已经按新学科把照片整份重新排队读（上一科读出的题和知识点同时清掉）
       if (changeSubject) {
-        await grading.retry(pid, { reread: true })
         message.success(`已改成${SUBJECTS[asSubject(eSubject)].name}卷子，正在重新识别，几分钟后在「${SUBJECTS[asSubject(eSubject)].name}」下就能看到`, 6)
       }
       void qc.invalidateQueries({ queryKey: ['grading'] })

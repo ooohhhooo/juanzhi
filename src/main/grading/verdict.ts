@@ -28,23 +28,25 @@ export function normAnswer(raw: string, subject?: string): string {
   const bare = s.replace(/[\s()（）[\]【】{}.。,，;；:：!！'"“”‘’`、\-_]/g, '')
   if (TICK.has(bare)) return '√'
   if (CROSS.has(bare)) return '×'
+  // 语文：拼音的声调和 ü 都算答案的一部分（shān ≠ shàn，lǜ ≠ lù），保留所有字母
+  if (subject === 'chinese') return bare.replace(/[^\p{L}\p{N}√×]/gu, '')
   // 保留字母、数字、汉字、对错符号
   return bare.replace(/[^a-z0-9一-鿿√×]/g, '')
 }
 
 /**
- * 数学答案：保留数字之间的 . / : 和负号（1/2 ≠ 12，3.5 ≠ 35，-2 ≠ 2），其余和别的学科一样去掉空格括号标点。
+ * 数学答案：数字和运算符号都算答案的一部分——小数点、分数线、比号、百分号、正负号、加减乘除、等号、大于小于号
+ * （1/2 ≠ 12，3.5 ≠ 35，x=-2 ≠ x=2，3+4 ≠ 34，比大小填的 > 和 < 不一样），其余和别的学科一样去掉空格括号标点。
  * 句末的点、冒号不保留（"12." → "12"）；千分位逗号去掉；"3.50" 和 "3.5" 不当作同一个答案（老师常把写法也算进去，交给老师看）。
  */
 function normMath(s: string): string {
   const bare = s.replace(/[\s()（）[\]【】{}。,，;；!！'"“”‘’`、_]/g, '')
   if (TICK.has(bare.replace(/[.:：\-]/g, ''))) return '√'
   if (CROSS.has(bare.replace(/[.:：\-]/g, ''))) return '×'
-  // 负号：数字前面的 - / − / – 保留；其余位置的当作分隔符去掉
-  const neg = /^[-−–]\d/.test(bare)
-  const body = (neg ? bare.slice(1) : bare).replace(/[-−–]/g, '')
-  const kept = body.replace(/[^a-z0-9一-鿿√×./:：%]/g, '').replace(/：/g, ':')
-  return (neg ? '-' : '') + kept.replace(/^[./:]+|[./:]+$/g, '')
+  const kept = bare
+    .replace(/[−–—]/g, '-').replace(/[*✕x](?=\d)/g, m => (m === 'x' ? m : '×')).replace(/：/g, ':')
+    .replace(/[^a-z0-9一-鿿√×÷./:%+\-=<>≈≠≤≥]/g, '')
+  return kept.replace(/^[.:]+|[.:]+$/g, '')
 }
 
 export function sameAnswer(a: string, b: string, subject?: string): boolean {

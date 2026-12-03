@@ -40,6 +40,16 @@ export const ExplainOutSchema = z.object({
   parentMessage: z.string().default(''),
   summary: z.string().default('')
 })
+/**
+ * 孩子的答案在照片上看不清时，模型偶尔仍写成「孩子没写」（家长会以为交了白卷）。规则写在提示词里也会被忽略，
+ * 所以程序再兜一道：把「没写 / 没答 / 没作答 / 空着 / 没填」改成「看不清」。「没答对」「没写对」这类不动。
+ */
+const NOT_WRITTEN_RE = /(孩子)?(?:没有?写(?![对错好全完])(?:答案|出来)?|没有?作答|未作答|没有?答(?![对错好全完案])|空着(?:没写)?|没有?填(?![对错好全完])(?:写)?)/g
+export function fixUnreadClaims(text: string): string {
+  if (!text) return text
+  return text.replace(NOT_WRITTEN_RE, (_m, kid) => (kid ? '孩子的答案照片上看不清' : '答案看不清'))
+}
+
 export const TextOutSchema = z.object({ parentMessage: z.string().min(1), summary: z.string().min(1) })
 
 /** 模型给的一条讲解 → 四段；只给了 text 的当作「错在哪儿」；什么内容都没有返回 null */

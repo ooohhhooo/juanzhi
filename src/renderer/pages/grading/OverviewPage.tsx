@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Input, Segmented, Select, Skeleton } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Minus } from 'lucide-react'
@@ -41,6 +41,8 @@ export default function OverviewPage() {
   const [cFrom, setCFrom] = useState(daysAgo(180))
   const [cTo, setCTo] = useState(today())
   const [ids, setIds] = useState<string[]>([])
+  // 换学科时已选的学员不一定在新学科有卷子：清空，回到「全部学员」，免得查出来是空的
+  useEffect(() => { setIds([]) }, [subject])
   const { from, to } = useMemo(() => range === '90' ? { from: daysAgo(90), to: today() } : range === 'term' ? { from: termStart(), to: today() } : { from: cFrom, to: cTo }, [range, cFrom, cTo])
   const { data, isLoading, isError } = useQuery({
     queryKey: ['grading', 'overview', subject, from, to, ids.join(',')],

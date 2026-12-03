@@ -75,6 +75,16 @@ I('e1', '1', 'GR.PLU', 'wrong'); I('e2', '1', 'GR.PLU', 'right'); I('m1', '1', '
   assert.equal(sameAnswer('-2', '2', 'math'), false)
   assert.equal(sameAnswer('-2', '−2', 'math'), true)
   assert.equal(sameAnswer('3:2', '32', 'math'), false)
+  // 审查补充：任意位置的符号都算答案（没打红笔时会被静默判对）
+  for (const [x, y] of [['x=-2', 'x=2'], ['3+4', '34'], ['2-3', '23'], ['5÷2', '52'], ['>', '<'], ['3×4', '34']]) assert.equal(sameAnswer(x, y, 'math'), false, `${x} vs ${y}`)
+  assert.equal(sameAnswer('＞', '>', 'math'), true)
+  assert.equal(sameAnswer('3×4', '3*4', 'math'), true)
+  assert.equal(decideVerdict({ teacherMark: 'none', studentAnswer: 'x=2', aiAnswer: 'x=-2', aiSure: true, isListening: false, photoSmall: false, subject: 'math' }).reviewReason, 'conflict')
+  // 语文：拼音声调、ü 都算答案
+  assert.equal(sameAnswer('shān', 'shàn', 'chinese'), false)
+  assert.equal(sameAnswer('lǜ', 'lù', 'chinese'), false)
+  assert.equal(sameAnswer('（shān）', 'shān', 'chinese'), true)
+  assert.equal(decideVerdict({ teacherMark: 'none', studentAnswer: 'shān', aiAnswer: 'shàn', aiSure: true, isListening: false, photoSmall: false, subject: 'chinese' }).reviewReason, 'conflict')
   assert.equal(sameAnswer('12.', '12', 'math'), true, '句末的点不算')
   assert.equal(sameAnswer(' 12 cm ', '12cm', 'math'), true)
   assert.equal(sameAnswer('1/2', '1/3', 'math'), false)

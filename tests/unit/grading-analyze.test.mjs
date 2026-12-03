@@ -266,4 +266,24 @@ const explainAnswer = {
   assert.deepEqual([1, 10, 11, 20, 21, 99].map(cnNumber), ['一', '十', '十一', '二十', '二十一', '九十九'])
 }
 
+// 孩子答案看不清时，模型写成「没写」要被改成「看不清」；真正没写的题不改
+{
+  const inp = { paperId: 'p9', subject: 'english', grade: 4, studentCode: '学员A001', items: [
+    mkItem({ id: 1, sec: '三', no: '6', stem: '想知道新朋友在哪个班级', studentAnswer: '?', aiAnswer: 'C', verdict: 'wrong', teacherMark: 'wrong' }),
+    mkItem({ id: 2, sec: '二', no: '1', stem: 'Look at the cat.', studentAnswer: 'B', aiAnswer: 'B', verdict: 'right', teacherMark: 'right' })
+  ] }
+  const ans = { explain: [{ id: 1, wrongAt: '孩子没写答案，正确答案是 C。', kp: '用 what 问', method: '先看问什么', trick: '' }], practice: [], parentMessage: '孩子大部分题都对，但问班级的题没写，可以针对这几个地方专门练一练。', summary: '问班级的题孩子没有作答。' }
+  const deps = fakeDeps({ 'grade-kp': [{ items: [{ id: 1, kp: 'GR.PLU', qtype: 'CHOICE' }, { id: 2, kp: 'RD.DET', qtype: 'CHOICE' }] }], 'grade-explain': [ans] })
+  const out = await analyzePaper(inp, ctx(), deps)
+  const e = parseExplain(out.items.find(i => i.id === 1).explain)
+  assert.ok(!/没写|没有作答/.test(e.wrongAt) && e.wrongAt.includes('看不清'), e.wrongAt)
+  assert.ok(!/没写|没有作答/.test(out.summary + out.parentMessage), out.summary + out.parentMessage)
+  // 有一道真正空着的错题：话术和总结不动（可能说的就是那道）
+  const inp2 = { ...inp, items: [...inp.items, mkItem({ id: 3, sec: '三', no: '7', stem: 'x', studentAnswer: '', aiAnswer: 'A', verdict: 'wrong', teacherMark: 'wrong' })] }
+  const deps2 = fakeDeps({ 'grade-kp': [{ items: [{ id: 1, kp: 'GR.PLU', qtype: 'CHOICE' }, { id: 2, kp: 'RD.DET', qtype: 'CHOICE' }, { id: 3, kp: 'GR.PLU', qtype: 'CHOICE' }] }], 'grade-explain': [{ ...ans, explain: [...ans.explain, { id: 3, wrongAt: '孩子没写答案。', kp: 'k', method: 'm', trick: '' }] }] })
+  const out2 = await analyzePaper(inp2, ctx(), deps2)
+  assert.ok(out2.summary.includes('没有作答'), out2.summary)
+  assert.ok(parseExplain(out2.items.find(i => i.id === 3).explain).wrongAt.includes('没写'))
+}
+
 console.log('grading-analyze.test ✓')
