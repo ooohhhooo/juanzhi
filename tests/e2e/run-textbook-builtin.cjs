@@ -60,7 +60,7 @@ async function main() {
   // ───── 看板对比 ─────
   await setFilter({ grade: '4' }, '#/dashboard')
   await page.waitForSelector('[data-testid=dashboard]', { timeout: 30000 })
-  await page.getByRole('tab', { name: '课程对照' }).click()
+  await page.getByRole('tab', { name: '课程覆盖' }).click()
   await T('course-view-compare').click()
   await T('compare-textbook').waitFor({ timeout: 15000 })
   await T('compare-headline').waitFor({ timeout: 15000 })
@@ -86,7 +86,7 @@ async function main() {
   check('删除教材', '数据库里这份教材的课次、对应都没了', (await page.evaluate(id => window.api.course.maps(id), tbId)).length === 0)
   await setFilter({ grade: '4' }, '#/dashboard')
   await page.waitForSelector('[data-testid=dashboard]', { timeout: 30000 })
-  await page.getByRole('tab', { name: '课程对照' }).click()
+  await page.getByRole('tab', { name: '课程覆盖' }).click()
   await T('course-view-compare').click()
   check('删除教材', '对比页回到「还没有添加学校教材」的空状态', await T('compare-empty').waitFor({ timeout: 10000 }).then(() => true, () => false))
   await closeApp()

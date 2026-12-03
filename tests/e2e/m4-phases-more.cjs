@@ -156,7 +156,7 @@ async function phaseSample() {
   // 界面：加载后看板自动切到示例数据，横幅提示；切回真实数据
   await goto('#/overview')
   await T('sample-banner').waitFor({ timeout: 10000 })
-  check('示例数据 界面', '加载后总览自动停在"示例数据"：黄蓝提示条写明"不是任何真实考情"，试卷 12 份，有 Top 10、本学年新增', /不是任何真实考情/.test(await txt('sample-banner')) && await waitStat('card-papers', 12) && (await T('top10').count()) === 1)
+  check('示例数据 界面', '加载后总览自动停在"示例数据"：标题旁的小标签写明"示例数据"，试卷 12 份，有 Top 10、本学年新增', /示例数据/.test(await txt('sample-banner')) && await waitStat('card-papers', 12) && (await T('top10').count()) === 1)
   await shot('12-sample-overview')
   await goto('#/dashboard')
   await ctx.page.getByRole('tab', { name: '同比' }).click()
@@ -249,7 +249,7 @@ async function phaseOnboarding() {
   await waitFor(async () => (await api(() => window.api.data.sampleStatus())).loaded, 60000)
   const url = await waitFor(async () => (await ctx.page.evaluate(() => location.hash)) === '#/overview', 10000)
   const okStat = await waitStat('card-papers', 12)
-  check('首次启动', '点"加载示例数据试一试"：12 份示例卷进库，自动跳到总览并停在示例数据范围，看板有内容；你自己的卷子不受影响', url && okStat && /不是任何真实考情/.test(await txt('sample-banner')), `${url} ${okStat} ${await page.evaluate(() => location.hash)} ${(await T('card-papers').count()) ? await stat('card-papers') : '-'}`)
+  check('首次启动', '点"加载示例数据试一试"：12 份示例卷进库，自动跳到总览并停在示例数据范围，看板有内容；你自己的卷子不受影响', url && okStat && /示例数据/.test(await txt('sample-banner')), `${url} ${okStat} ${await page.evaluate(() => location.hash)} ${(await T('card-papers').count()) ? await stat('card-papers') : '-'}`)
   await shot('15-onboarding-sample')
   // 不再显示：写设置，重启后也不再出现
   await goto('#/')

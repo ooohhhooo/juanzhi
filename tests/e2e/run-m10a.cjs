@@ -29,7 +29,7 @@ const reload = async () => { await ctx.page.reload(); await sleep(1500) }
 const openCourseTab = async () => {
   await setFilter({ grade: '4' }, '#/dashboard')
   await ctx.page.waitForSelector('[data-testid=dashboard]', { timeout: 30000 })
-  await ctx.page.getByRole('tab', { name: '课程对照' }).click()
+  await ctx.page.getByRole('tab', { name: '课程覆盖' }).click()
 }
 /** 某个二级考点（含三级）的「主要匹配」课数：匹配分过线或老师确认过、每节课最多 3 个主知识点（不含被否决的）。按主进程算出来的角色数，和界面同一口径 */
 const dbMain2 = async code => {

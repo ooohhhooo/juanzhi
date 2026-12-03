@@ -2,3 +2,4 @@
 import '@fontsource-variable/source-sans-3/wght.css'
 import '@fontsource-variable/source-sans-3/wght-italic.css'
 import './design.css'
+import './shell.css'

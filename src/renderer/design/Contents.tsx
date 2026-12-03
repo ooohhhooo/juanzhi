@@ -39,6 +39,8 @@ export interface ContentsProps {
   footerExtra?: React.ReactNode
   /** 品牌下面的一块（学科切换） */
   brandExtra?: React.ReactNode
+  /** 学科切换下面的一块（搜索入口） */
+  topExtra?: React.ReactNode
 }
 
 function Link({ item, active, onNavigate }: { item: ContentsItem; active: boolean; onNavigate: (k: string) => void }) {
@@ -57,11 +59,12 @@ function Link({ item, active, onNavigate }: { item: ContentsItem; active: boolea
   )
 }
 
-export default function Contents({ items, footerItems, activeKey, onNavigate, showThemeSwitch = true, brandNote, footerExtra, brandExtra }: ContentsProps) {
+export default function Contents({ items, footerItems, activeKey, onNavigate, showThemeSwitch = true, brandNote, footerExtra, brandExtra, topExtra }: ContentsProps) {
   return (
     <nav className="ewb-contents" aria-label="目录">
       <div className="ewb-contents__brand"><BrandMark size={52} />{brandNote && <span className="ewb-contents__beta" data-testid="beta-badge">{brandNote}</span>}</div>
       {brandExtra && <div className="ewb-contents__subject">{brandExtra}</div>}
+      {topExtra && <div className="ewb-contents__top">{topExtra}</div>}
       <ul className="ewb-contents__list">
         {items.map(it => <Link key={it.key} item={it} active={it.key === activeKey} onNavigate={onNavigate} />)}
       </ul>

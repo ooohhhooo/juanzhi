@@ -14,7 +14,25 @@ export type ThemePref = 'system' | 'light' | 'dark'
 
 const STORAGE_KEY = 'ewb-theme-pref'
 const BIG_KEY = 'ewb-big-text'
+const MOTION_KEY = 'ewb-reduced-motion'
 const STYLE_ID = 'ewb-tokens'
+
+/** 减少界面动效：system = 跟随系统（prefers-reduced-motion），on = 一律关闭，off = 一律保留 */
+export type MotionPref = 'system' | 'on' | 'off'
+function readMotionPref(): MotionPref {
+  try {
+    const v = window.localStorage.getItem(MOTION_KEY)
+    if (v === 'on' || v === 'off' || v === 'system') return v
+  } catch { /* 用默认 */ }
+  return 'system'
+}
+function systemReduced(): boolean {
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false }
+}
+const resolveReduced = (p: MotionPref): boolean => (p === 'system' ? systemReduced() : p === 'on')
+function applyReduced(v: boolean): void {
+  document.documentElement.dataset.reducedMotion = v ? 'true' : 'false'
+}
 
 function readPref(): ThemePref {
   try {
@@ -41,6 +59,11 @@ function systemMode(): Mode {
 }
 const resolve = (pref: ThemePref): Mode => (pref === 'system' ? systemMode() : pref)
 
+/** 把外观偏好告诉主窗口（毛玻璃材质、Windows 控制按钮颜色跟着换） */
+function syncWindowTheme(pref: ThemePref): void {
+  try { window.api?.setWindowTheme?.(pref) } catch { /* 没有主进程（预览 / 测试页） */ }
+}
+
 function applyMode(mode: Mode): void {
   document.documentElement.dataset.theme = mode
 }
@@ -55,9 +78,13 @@ export function installTheme(): Mode {
   }
   // 设计系统全局样式挂在 html.ewb-design 下（第一阶段为了隔离预览页；正式启用后永久开启）
   document.documentElement.classList.add('ewb-design')
+  // 窗口外观（mac 毛玻璃 / win11 Mica / plain 纯色）：决定外框是否透明、拖动区和侧栏顶部让位；浏览器预览里没有主进程，按 plain
+  document.documentElement.dataset.chrome = window.api?.windowChrome ?? 'plain'
   const mode = resolve(readPref())
   applyMode(mode)
   applyBig(readBig())
+  applyReduced(resolveReduced(readMotionPref()))
+  syncWindowTheme(readPref())
   return mode
 }
 
@@ -72,6 +99,10 @@ interface ThemeCtx {
   setBigText: (v: boolean) => void
   /** ECharts 主题名：ewb-light / ewb-dark */
   echartsTheme: 'ewb-light' | 'ewb-dark'
+  /** 减少界面动效的设置（默认跟随系统）和实际是否生效 */
+  motionPref: MotionPref
+  setMotionPref: (p: MotionPref) => void
+  reducedMotion: boolean
 }
 
 /** 两个汉字的按钮不要自动插空格（「取 消」「保 存」读起来像字距没调好） */
@@ -104,10 +135,24 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const mode: Mode = pref === 'system' ? sys : pref
   useEffect(() => { applyMode(mode) }, [mode])
 
-  const setPref = useCallback((p: ThemePref) => { writePref(p); setPrefState(p) }, [])
+  const [motionPref, setMotionPrefState] = useState<MotionPref>(readMotionPref)
+  const [sysReduced, setSysReduced] = useState<boolean>(systemReduced)
+  useEffect(() => {
+    let mq: MediaQueryList | null = null
+    try { mq = window.matchMedia('(prefers-reduced-motion: reduce)') } catch { /* 无 matchMedia */ }
+    if (!mq) return
+    const on = () => setSysReduced(mq!.matches)
+    mq.addEventListener('change', on)
+    return () => mq!.removeEventListener('change', on)
+  }, [])
+  const reducedMotion = motionPref === 'system' ? sysReduced : motionPref === 'on'
+  useEffect(() => { applyReduced(reducedMotion) }, [reducedMotion])
+  const setMotionPref = useCallback((p: MotionPref) => { try { window.localStorage.setItem(MOTION_KEY, p) } catch { /* 存不上不影响本次使用 */ } setMotionPrefState(p) }, [])
+
+  const setPref = useCallback((p: ThemePref) => { writePref(p); syncWindowTheme(p); setPrefState(p) }, [])
   const setBigText = useCallback((v: boolean) => { writeBig(v); applyBig(v); setBigTextState(v) }, [])
-  const value = useMemo<ThemeCtx>(() => ({ pref, mode, setPref, bigText, setBigText, echartsTheme: echartsThemeName(mode) }), [pref, mode, setPref, bigText, setBigText])
-  const themeConfig = useMemo(() => antdTheme(mode), [mode])
+  const value = useMemo<ThemeCtx>(() => ({ pref, mode, setPref, bigText, setBigText, echartsTheme: echartsThemeName(mode), motionPref, setMotionPref, reducedMotion }), [pref, mode, setPref, bigText, setBigText, motionPref, setMotionPref, reducedMotion])
+  const themeConfig = useMemo(() => antdTheme(mode, reducedMotion), [mode, reducedMotion])
 
   return (
     <Ctx.Provider value={value}>

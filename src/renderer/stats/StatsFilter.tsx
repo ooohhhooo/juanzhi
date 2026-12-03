@@ -242,16 +242,15 @@ export default function FilterBar({ actions }: { actions?: React.ReactNode }) {
         </UsageNote>
       )}
       {filter.sample && (
-        <UsageNote kind="caution" data-testid="sample-banner"
-          actions={<>
-            <Btn tone="quiet" size="small" data-testid="sample-back" onClick={() => set({ sample: false })}>切回真实数据</Btn>
-            <Popconfirm title="清除全部示例数据？" description="示例卷、它们的页面图，以及基于示例数据生成的报告都会删除；你的真实数据不受影响。" okText="清除" cancelText="取消"
-              onConfirm={async () => { await window.api.data.clearSample(); qc.setQueryData(['data', 'sample'], { loaded: false, papers: 0, questions: 0 }); set({ sample: false }); qc.invalidateQueries({ queryKey: ['data'] }) }}>
-              <Btn tone="danger" size="small" data-testid="sample-clear">清除示例数据</Btn>
-            </Popconfirm>
-          </>}>
-          <b>当前看的是示例数据</b>（内置的合成演示卷，不是任何真实考情）。它不会混进你的真实数据的统计。
-        </UsageNote>
+        // 示例数据：不再占一整条提示框，缩成一个小标签 + 两个文字按钮（说明放在悬停里）
+        <div className="ewb-sampletag" data-testid="sample-banner">
+          <Tooltip title="当前看的是示例数据（内置的合成演示卷，不是任何真实考情）。它不会混进你的真实数据的统计。"><span className="ewb-sampletag__pill">示例数据</span></Tooltip>
+          <Btn tone="quiet" size="small" data-testid="sample-back" onClick={() => set({ sample: false })}>切回真实数据</Btn>
+          <Popconfirm title="清除全部示例数据？" description="示例卷、它们的页面图，以及基于示例数据生成的报告都会删除；你的真实数据不受影响。" okText="清除" cancelText="取消"
+            onConfirm={async () => { await window.api.data.clearSample(); qc.setQueryData(['data', 'sample'], { loaded: false, papers: 0, questions: 0 }); set({ sample: false }); qc.invalidateQueries({ queryKey: ['data'] }) }}>
+            <Btn tone="quiet" size="small" data-testid="sample-clear">清除</Btn>
+          </Popconfirm>
+        </div>
       )}
       {filter.includeReviewing && (
         <UsageNote kind="caution" data-testid="reviewing-banner">

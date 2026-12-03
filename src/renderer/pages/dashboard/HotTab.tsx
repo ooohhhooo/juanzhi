@@ -8,7 +8,7 @@ import type { ViewTarget } from '../../stats/PageViewer'
 import { CoverageNote, Est, EmptyStats, NotCounted } from '../../stats/Parts'
 import { LEVEL_LABEL, pct } from '../../stats/format'
 import { useScopeGuide, useStatsFilter } from '../../stats/StatsFilter'
-import { appearText, difficultyText, hotLabel } from '../../../shared/plain-text'
+import { difficultyText, hotLabel } from '../../../shared/plain-text'
 import type { HotLabel } from '../../../shared/plain-text'
 import { Term } from '../../components/Plain'
 import KpDetailDrawer from '../../stats/KpDetailDrawer'
@@ -77,7 +77,7 @@ export default function HotTab() {
         columns={[
           { title: '#', dataIndex: 'rank', width: 44 },
           { title: '知识点', render: (_, r) => <span title={r.path}><button type="button" className="ewb-ana-kpname ewb-ana-kplink" data-testid={`hot-open-${r.code}`} onClick={e => { e.stopPropagation(); setOpenCode(r.code) }}>{r.name}</button> <span className={`ewb-ana-pill ${LABEL_CLASS[labelOf(r)]}`} data-testid={`hot-label-${r.code}`} style={{ marginInlineStart: 4 }}>{labelOf(r)}</span></span> },
-          { title: <Term term="考了几份卷子">考了几份卷子</Term>, render: (_, r) => <span title={`${r.papers}/${h.papers} 份 · ${pct(r.rate)}`}>{appearText(r.papers, h.papers)}</span> },
+          { title: <Term term="考了几份卷子">考了几份卷子</Term>, render: (_, r) => <span title={`${r.papers}/${h.papers} 份 · ${pct(r.rate)}`}>{r.papers} / {h.papers} 份</span> },
           { title: h.basis === 'score' ? <Term term="占总分多少">占总分多少</Term> : '占题数多少', render: (_, r) => pct(h.basis === 'score' ? r.scoreShare : r.share) },
           { title: <span><Term term="容易错">容易错</Term> <Est /></span>, render: (_, r) => <span title={`${r.errorCount}/${r.questions} · ${pct(r.errorRate)}`}>{r.questions} 道里估计 {r.errorCount} 道容易错</span> },
           { title: <span><Term term="难易程度">难易程度</Term> <Est /></span>, render: (_, r) => <span title={r.avgDifficulty === null ? '' : `平均 ${r.avgDifficulty}（1–5）`}>{difficultyText(r.avgDifficulty)}</span> }

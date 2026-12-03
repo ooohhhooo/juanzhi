@@ -10,7 +10,6 @@ import { CoverageNote, Est, EmptyStats, NotCounted } from '../../stats/Parts'
 import { LEVEL_LABEL, clean, pct } from '../../stats/format'
 import { useScopeGuide, useStatsFilter } from '../../stats/StatsFilter'
 import KpDetailDrawer from '../../stats/KpDetailDrawer'
-import { appearText } from '../../../shared/plain-text'
 import { Btn, PageTurn, Panel, ThumbIndex, UsageNote } from '../../design'
 import type { CategoryKey } from '../../design'
 import '../../design/page-analysis.css'
@@ -81,7 +80,7 @@ export default function DistributionTab() {
     <div className={`ewb-ana-dist-layout${small ? ' ewb-ana-dist-layout--flat' : ''}`}>
     <div className="ewb-ana-dist-main">
       <NotCounted />
-      <div className="ewb-ana-pills" data-testid="dist-summary">
+      <div className="ewb-ana-pills ewb-ana-pills--facts" data-testid="dist-summary">
         <span className="ewb-ana-pill ewb-ana-pill--primary" data-testid="dist-papers">试卷 {d.papers} 份</span>
         <span className="ewb-ana-pill" data-testid="dist-questions">题目 {d.questions} 道</span>
         <span className="ewb-ana-pill" data-testid="dist-total-score">总分合计 {d.totalScore}（仅含有分值的题）</span>
@@ -111,10 +110,10 @@ export default function DistributionTab() {
               {freq.map(n => {
                 const k = categoryOfCode(n.code)
                 return (
-                  <li key={n.code} data-testid={`freq-${n.code}`} data-papers={n.papers} data-rate={n.rate} className={`ewb-bars__row ${k ? 'ewb-cat-' + k : 'ewb-ana-bar-primary'}`}>
+                  <li key={n.code} data-testid={`freq-${n.code}`} data-papers={n.papers} data-rate={n.rate} style={{ ['--i' as string]: Math.min(freq.indexOf(n), 24) }} className={`ewb-bars__row ${k ? 'ewb-cat-' + k : 'ewb-ana-bar-primary'}`}>
                     <span className="ewb-bars__label" title={n.name}>{n.name}</span>
                     <span className="ewb-bars__track" aria-hidden><span className="ewb-bars__fill" style={{ width: `${Math.max(2, n.rate * 100)}%` }} /></span>
-                    <span className="ewb-bars__note" title={`${n.papers}/${d.papers} 份 · ${pct(n.rate)}`}>{appearText(n.papers, d.papers)}</span>
+                    <span className="ewb-bars__note" title={`${n.papers}/${d.papers} 份 · ${pct(n.rate)}`}>{n.papers} / {d.papers} 份</span>
                     <span className="ewb-bars__cat">{k ? CATEGORY_BY_KEY[k].label : ''}</span>
                   </li>
                 )

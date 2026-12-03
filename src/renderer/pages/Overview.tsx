@@ -21,6 +21,7 @@ import {
 } from '../design'
 import type { CategoryKey, EntryProps } from '../design'
 import '../design/page-analysis.css'
+import { PresentFrame, Spotlight, usePresent, type SpotItem } from '../components/present/PresentContext'
 
 type Top = OverviewResult['top'][number]
 
@@ -41,6 +42,7 @@ function OriginExample({ code, filter, onView }: { code: string; filter: StatsFi
 
 export default function Overview() {
   const { filter, ready } = useStatsFilter()
+  const present = usePresent()
   const nav = useNavigate()
   const { subject } = useSubject()
   const { list: CATEGORIES, byKey: CATEGORY_BY_KEY, ofCode: categoryOfCode } = useCategories()
@@ -62,6 +64,40 @@ export default function Overview() {
 
   if (!ready || isLoading || !o) return <Page><EntrySkeleton count={3} /></Page>
   const total = o.cards.papers
+
+  // 投屏模式（开会讲学情）：大字结论 + 最常考知识点的聚光灯，当前项展开原卷里的一道题
+  if (present.active && total > 0 && o.top.length > 0) {
+    const top = (o.topGroups ? [...o.topGroups.everyPaper, ...o.topGroups.somePapers] : o.top).slice(0, 10)
+    const items: SpotItem[] = top.map(t => {
+      const n = nodes.get(t.code)
+      const h = hotBy.get(t.code)
+      return {
+        key: t.code,
+        title: t.name,
+        sub: <>
+          <span>{t.papers} / {total} 份卷子考到</span>
+          <span>{t.questions} 道题</span>
+          {h && h.errorCount > 0 && <span className="ewb-spot__up">易错 · AI 估计 {h.errorCount} 道题容易做错</span>}
+        </>,
+        value: pct(t.rate), valueLabel: '份卷子里出现', bar: t.rate, tone: 'primary',
+        detail: <>
+          {(n?.plain || t.path) && <div className="ewb-spot__box"><div className="ewb-spot__lab">这个知识点考什么</div>{n?.plain || t.path}</div>}
+          <OriginExample code={t.code} filter={filter} onView={setView} />
+          {h && h.reasons[0] && <div className="ewb-spot__box ewb-spot__box--line"><div className="ewb-spot__lab">常见原因（AI 估计）</div>{h.reasons[0].reason}</div>}
+        </>
+      }
+    })
+    return (
+      <>
+        <PresentFrame
+          meta={`总览 · ${filterLabel(filter)} · ${total} 份卷子 · ${o.cards.questions} 道题`}
+          headline={<>这 {total} 份卷子里，考得最多的是<br /><b>「{top[0].name}」</b></>}>
+          <Spotlight items={items} testid="overview-spotlight" />
+        </PresentFrame>
+        <PageViewer target={view} onClose={() => setView(null)} />
+      </>
+    )
+  }
 
   const entryOf = (t: Top): EntryProps => {
     const n = nodes.get(t.code)
