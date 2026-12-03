@@ -15,7 +15,7 @@ import SubjectSwitch from './SubjectSwitch'
 import CommandPalette from './CommandPalette'
 import ShortcutHelp, { MOD } from './ShortcutHelp'
 import { PresentBar, PresentProvider, usePresent } from './present/PresentContext'
-import { useGradingActivity } from './useGradingActivityShim'   // 合并时换成 '../pages/grading/useGrading' 的 useGradingActivity
+import { useGradingActivity } from '../pages/grading/useGrading'
 
 /** React 19.3 的 <ViewTransition>（页面切换淡入）。当前类型包只在 experimental 里有，运行时没有就跳过 */
 const ViewTransition = (React as unknown as { ViewTransition?: React.ComponentType<{ children: React.ReactNode; default?: string; enter?: string; exit?: string }> }).ViewTransition

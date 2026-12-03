@@ -68,7 +68,7 @@ export default function CommandPalette({ open, onClose, actions }: { open: boole
     const cmds: Cmd[] = [
       ...PAGES.map(p => ({ key: `page:${p.to}`, group: '页面' as const, label: p.label, words: p.words, icon: p.icon, run: done(() => actions.go(p.to)) })),
       { key: 'act:import', group: '功能', label: '导入试卷', hint: '选择文件', words: 'import 上传 pdf word 照片', icon: Upload, run: done(actions.importPapers) },
-      { key: 'act:grade-upload', group: '功能', label: '上传批改卷', hint: '去学员页', words: 'upload 批改 孩子 照片', icon: ScanLine, run: done(() => actions.go('/students')) },
+      { key: 'act:grade-upload', group: '功能', label: '上传批改卷', hint: '打开上传窗口', words: 'upload 批改 孩子 照片', icon: ScanLine, run: done(() => actions.go('/students?upload=1')) },
       { key: 'act:report', group: '功能', label: '生成报告', hint: '去 AI 报告', words: 'report 家长版 老师版', icon: FileText, run: done(() => actions.go('/report')) },
       { key: 'act:present', group: '功能', label: '投屏模式', hint: '⌘⇧P', words: 'present 开会 讲学情 大字', icon: Presentation, run: done(actions.present) },
       { key: 'act:theme', group: '功能', label: '切换外观（浅色 / 深色 / 跟随系统）', words: 'theme dark light 夜间', icon: Palette, run: done(actions.cycleTheme) },

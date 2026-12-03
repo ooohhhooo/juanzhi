@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Input, Segmented, Skeleton } from 'antd'
 import { useQueries } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -154,6 +154,14 @@ export default function StudentsPage() {
   }), [students, byStudent, subject])
 
   const openUpload = (f?: File[], studentId?: string) => { setFiles(f); setPasted(undefined); setForStudent(studentId); setOpen(true) }
+  // 命令面板「上传批改卷」跳到 /students?upload=1：进来就打开上传弹窗，然后把参数去掉
+  const loc = useLocation(), nav = useNavigate()
+  useEffect(() => {
+    if (new URLSearchParams(loc.search).get('upload') !== '1') return
+    openUpload()
+    nav('/students', { replace: true })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.search])
   // 在学员页任何地方 ⌘V / Ctrl+V 粘贴图片：直接打开上传弹窗并带上这张图
   usePasteImages(!open, fs => { setFiles(undefined); setPasted(fs); setForStudent(undefined); setOpen(true) })
   const shown = useMemo(() => { const t = q.trim().toLowerCase(); return t ? sorted.filter(s => `${s.name} ${s.code}`.toLowerCase().includes(t)) : sorted }, [sorted, q])
