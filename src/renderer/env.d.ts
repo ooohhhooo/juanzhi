@@ -2,7 +2,7 @@ interface CardTemplateInfo { id: string; name: string; scene: string; accent: st
 interface ElectronAPI {
   getPathForFile(file: File): string
   /** 窗口外观：mac 毛玻璃 / win11 Mica / plain 纯色（preload 从主进程参数读） */
-  windowChrome: 'mac' | 'win11' | 'plain'
+  windowChrome: 'mac' | 'win11' | 'win11-solid' | 'plain'
   setWindowTheme(pref: 'light' | 'dark' | 'system'): void
   papers: {
     /** subject：导入到哪个学科（不写 = 英语） */
@@ -575,6 +575,9 @@ interface ElectronAPI {
     prefsGet(): Promise<{ notify: boolean; lastTitle: string; lastStudentId: string }>
     prefsSet(p: { notify?: boolean; lastTitle?: string; lastStudentId?: string }): Promise<boolean>
     pastedImage(bytes: Uint8Array): Promise<{ path: string; name: string }>
+    discardPasted(paths: string[]): Promise<number>
+    removeLater(id: string): Promise<boolean>
+    undoRemove(id: string): Promise<boolean>
     overview(req: import('../shared/grading').OverviewReq): Promise<import('../shared/grading').OverviewResult>
   }
 }

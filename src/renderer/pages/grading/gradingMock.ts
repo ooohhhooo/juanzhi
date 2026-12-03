@@ -100,6 +100,9 @@ export const mockGrading: G = {
   prefsGet: async () => ({ notify: true, lastTitle: '', lastStudentId: '' }),
   prefsSet: async () => true,
   pastedImage: async () => ({ path: '/tmp/微信截图.png', name: '微信截图.png' }),
+  discardPasted: async () => 0,
+  removeLater: async () => true,
+  undoRemove: async () => true,
   overview: async (req): Promise<OverviewResult> => ({
     studentCount: req.studentIds?.length || 3, paperCount: 7, from: req.from ?? '2026-09-03', to: req.to ?? '2026-12-02',
     kps: [

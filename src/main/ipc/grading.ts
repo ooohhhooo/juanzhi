@@ -16,7 +16,8 @@ import type { CourseHit, GradeItem, GradeResult, GradeReviewResult, OverviewResu
 import {
   dismissMoved, getItem, getPaper, listMovedFrom, markSubjectFixed, getResult, getStudent, kpInfoMap, kpRowsAll, kpRowsOfStudent, listPapers, listStudents, removeStudent, saveStudent, setHumanVerdict, updatePaperFields
 } from '../grading/store'
-import { cancelGrading, isGradingActive, progressSnapshot, readPrefs, writePrefs, removeGradingPaper, retryGrading, uploadGradeBatch, uploadGradePaper } from '../grading/queue'
+import { cancelGrading, isGradingActive, progressSnapshot, readPrefs, writePrefs, removeGradingPaper, retryGrading, uploadGradeBatch, uploadGradePaper, pendingRemovals } from '../grading/queue'
+import { discardPasted, makePasteDir } from '../grading/paste-temp'
 import { cropItem, finishStatus, pageFile, readNameHint, refreshPaperTexts } from '../grading/pipeline'
 import { computeKpStates, computeOverview } from '../grading/kp-state'
 import { courseHitsFor } from '../grading/course-hit'
@@ -79,6 +80,9 @@ async function pickSave(title: string, defaultName: string, ext: 'docx' | 'png')
   return r.filePath.toLowerCase().endsWith(`.${ext}`) ? r.filePath : `${r.filePath}.${ext}`
 }
 
+/** 每张卷子最近一次「看一眼」的收尾（后来的排在它后面） */
+const reviewTails = new Map<string, Promise<unknown>>()
+
 export function registerGradingIpc(): void {
   ipcMain.handle('grading:students', async (_e, rawSubject?: unknown) => listStudents(asSubject(rawSubject)))
 
@@ -97,11 +101,25 @@ export function registerGradingIpc(): void {
   })
 
   ipcMain.handle('grading:upload', async (_e, raw: unknown) => {
-    const paperId = await uploadGradePaper(UploadSchema.parse(raw))
+    const req = UploadSchema.parse(raw)
+    const paperId = await uploadGradePaper(req)
+    discardPasted(req.photos)   // 照片已复制进批改目录，粘贴来的临时文件不留
     return { paperId }
   })
 
-  ipcMain.handle('grading:uploadBatch', async (_e, raw: unknown) => uploadGradeBatch(BatchSchema.parse(raw)))
+  ipcMain.handle('grading:uploadBatch', async (_e, raw: unknown) => {
+    const req = BatchSchema.parse(raw)
+    const res = await uploadGradeBatch(req)
+    // 整批有成功的就把这批里粘贴来的临时文件都清掉（失败的组老师会重新添加）
+    discardPasted(req.groups.flatMap(g => g.photos))
+    return res
+  })
+
+  /** 上传弹窗取消 / 关闭 / 移除一张粘贴来的图：只会删本进程自己建的 ewb-paste 临时目录，别的路径一律忽略 */
+  ipcMain.handle('grading:discardPasted', async (_e, raw: unknown) => {
+    const paths = z.array(z.string().min(1).max(4096)).max(200).parse(raw)
+    return discardPasted(paths)
+  })
 
   ipcMain.handle('grading:nameHint', async (_e, rawPath: unknown) => {
     const p = z.string().min(1).max(4096).parse(rawPath)
@@ -116,6 +134,22 @@ export function registerGradingIpc(): void {
   /** 老师点完「看一眼」：定下对错，重算统计，只重写总结 / 话术 / 薄弱知识点，不重新读图 */
   ipcMain.handle('grading:review', async (_e, raw: unknown): Promise<GradeReviewResult> => {
     const reqs = ReviewSchema.parse(raw)
+    // 同一张卷子的「看一眼」同时只跑一个，后来的排队：并发的 AI 重写会互相覆盖
+    const keys = [...new Set(reqs.map(r => getItem(r.itemId)?.paperId ?? `item:${r.itemId}`))].sort()
+    const prev = keys.map(k => reviewTails.get(k)).filter(Boolean) as Array<Promise<unknown>>
+    let release!: () => void
+    const mine = new Promise<void>(r => { release = r })
+    for (const k of keys) reviewTails.set(k, mine)
+    try {
+      await Promise.all(prev.map(p => p.catch(() => undefined)))
+      return await reviewNow(reqs)
+    } finally {
+      release()
+      for (const k of keys) if (reviewTails.get(k) === mine) reviewTails.delete(k)
+    }
+  })
+
+  const reviewNow = async (reqs: z.infer<typeof ReviewSchema>): Promise<GradeReviewResult> => {
     const paperIds = new Set<string>()
     for (const r of reqs) {
       const it = getItem(r.itemId)
@@ -138,7 +172,7 @@ export function registerGradingIpc(): void {
     }
     notifyDataChanged('grading')
     return { ...getResult([...paperIds][0]), textsUpdated }
-  })
+  }
 
   ipcMain.handle('grading:paperUpdate', async (_e, rawId: unknown, rawPatch: unknown) => {
     const id = Id.parse(rawId)
@@ -160,6 +194,19 @@ export function registerGradingIpc(): void {
   ipcMain.handle('grading:paperRemove', async (_e, rawId: unknown) => {
     removeGradingPaper(Id.parse(rawId))
     return true
+  })
+
+  /** 删除：主进程记下、8 秒后才真删（界面里是可撤销的）；正在批的先停；退出应用前没到点的会立刻删 */
+  ipcMain.handle('grading:removeLater', async (_e, rawId: unknown) => {
+    const id = Id.parse(rawId)
+    if (!getPaper(id)) return false
+    pendingRemovals.schedule(id)
+    return true
+  })
+  ipcMain.handle('grading:undoRemove', async (_e, rawId: unknown) => {
+    const ok = pendingRemovals.undo(Id.parse(rawId))
+    notifyDataChanged('grading')
+    return ok
   })
 
   ipcMain.handle('grading:retry', async (_e, rawId: unknown, rawOpts?: unknown) => {
@@ -235,7 +282,7 @@ export function registerGradingIpc(): void {
       : b[0] === 0xff && b[1] === 0xd8 ? 'jpg'
       : b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'webp' : ''
     if (!ext) throw new Error('剪贴板里的不是 jpg、png、webp 图片')
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ewb-paste-'))
+    const dir = makePasteDir()
     const file = path.join(dir, `微信截图.${ext}`)
     fs.writeFileSync(file, b)
     allowPath(file)

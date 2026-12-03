@@ -176,6 +176,7 @@ export default function ReviewPage() {
   // 快捷键：J/K 切题，Enter 确认；在输入框里只认 Cmd/Ctrl+Enter
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
       if (document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) return
       const t = e.target as HTMLElement
       // 焦点在按钮上时 Enter 属于按钮自己（点击），不能再触发「确认当前题」

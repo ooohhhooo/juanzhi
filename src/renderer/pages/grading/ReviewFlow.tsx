@@ -77,8 +77,13 @@ export default function ReviewFlow({ open, items, onClose, onSaved }: { open: bo
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoLast(); return }
+      if (e.isComposing || e.keyCode === 229) return
       const t = e.target as HTMLElement | null
+      // 焦点在输入框里时 ⌘Z 归输入框自己的撤销
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return
+        e.preventDefault(); undoLast(); return
+      }
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
       if (confirmOpen.current || document.querySelector('.ant-modal-confirm')) return
       if (e.key === 'ArrowLeft') { e.preventDefault(); choose('right') }

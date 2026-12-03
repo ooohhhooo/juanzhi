@@ -9,16 +9,19 @@
 html.ewb-design[data-chrome="mac"], html.ewb-design[data-chrome="mac"] body,
 html.ewb-design[data-chrome="win11"], html.ewb-design[data-chrome="win11"] body { background: transparent; }
 html.ewb-design[data-chrome="mac"] .ewb-shell { background: color-mix(in srgb, var(--ewb-paper) 58%, transparent); }
-html.ewb-design[data-chrome="win11"] .ewb-shell { background: color-mix(in srgb, var(--ewb-paper) 50%, transparent); padding-top: 40px; }
-html.ewb-design[data-chrome="mac"] .ewb-main, html.ewb-design[data-chrome="win11"] .ewb-main { box-shadow: 0 0 0 1px var(--ewb-line); }
+html.ewb-design[data-chrome="win11"] .ewb-shell { background: color-mix(in srgb, var(--ewb-paper) 50%, transparent); }
+/* win11-solid（Windows 11 21H2，没有 Mica）：外壳不透明；两种 win11 顶部都留 40px 给标题栏按钮，多出来的高度记在 --ewb-top-inset，满屏高度要减掉它 */
+html.ewb-design:is([data-chrome="win11"], [data-chrome="win11-solid"]) { --ewb-top-inset: calc(40px - var(--ewb-canvas-gap)); }
+html.ewb-design[data-chrome="win11"] .ewb-shell, html.ewb-design[data-chrome="win11-solid"] .ewb-shell { padding-top: 40px; }
+html.ewb-design[data-chrome="mac"] .ewb-main, html.ewb-design[data-chrome="win11"] .ewb-main, html.ewb-design[data-chrome="win11-solid"] .ewb-main { box-shadow: 0 0 0 1px var(--ewb-line); }
 /* 交通灯（左上角，约 y 18–30）压在侧栏顶部：侧栏内容整体下移，不盖住学科切换 */
 html.ewb-design[data-chrome="mac"] .ewb-contents { padding-top: 44px; }
 
 /* 顶部可拖动条：只盖在画布外面那圈空白上；侧栏本身也能拖，按钮、输入框设成不可拖 */
 .ewb-drag { display: none; }
-html.ewb-design[data-chrome="mac"] .ewb-drag, html.ewb-design[data-chrome="win11"] .ewb-drag { display: block; position: fixed; top: 0; left: 0; right: 0; height: var(--ewb-canvas-gap); z-index: 5; -webkit-app-region: drag; }
-html.ewb-design[data-chrome="win11"] .ewb-drag { height: 40px; right: 140px; }
-html.ewb-design[data-chrome="mac"] .ewb-sider, html.ewb-design[data-chrome="win11"] .ewb-sider { -webkit-app-region: drag; }
+html.ewb-design[data-chrome="mac"] .ewb-drag, html.ewb-design[data-chrome="win11"] .ewb-drag, html.ewb-design[data-chrome="win11-solid"] .ewb-drag { display: block; position: fixed; top: 0; left: 0; right: 0; height: var(--ewb-canvas-gap); z-index: 5; -webkit-app-region: drag; }
+html.ewb-design[data-chrome="win11"] .ewb-drag, html.ewb-design[data-chrome="win11-solid"] .ewb-drag { height: 40px; right: 140px; }
+html.ewb-design[data-chrome="mac"] .ewb-sider, html.ewb-design[data-chrome="win11"] .ewb-sider, html.ewb-design[data-chrome="win11-solid"] .ewb-sider { -webkit-app-region: drag; }
 .ewb-sider :is(button, a, input, select, textarea, [role="button"]) { -webkit-app-region: no-drag; }
 
 /* ───────────── 动效基础 ───────────── */

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { App, Dropdown, Input, Modal, Select, Skeleton, Tabs } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -55,6 +55,7 @@ export default function ResultPage() {
   const [retryOpen, setRetryOpen] = useState(false)
   const [busyOp, setBusyOp] = useState('')
   const [saving, setSaving] = useState(0)
+  const markSeq = useRef(0)   // 点标牌的请求序号：只认最新一次的返回值
 
   const { data: r, isLoading, error } = useQuery({
     queryKey: ['grading', 'result', pid], queryFn: () => grading.result(pid),
@@ -135,7 +136,8 @@ export default function ResultPage() {
     const title = paper.title || '这份卷子'
     undo({
       id: pid, text: `已删除《${title}》`,
-      commit: () => grading.paperRemove(pid),
+      begin: () => grading.removeLater(pid),
+      revert: () => grading.undoRemove(pid),
       onUndo: () => { void qc.invalidateQueries({ queryKey: ['grading'] }) },
       onCommitted: () => { void qc.invalidateQueries({ queryKey: ['grading'] }) },
       onError: e => message.error(plainErr(e))
@@ -187,8 +189,11 @@ export default function ResultPage() {
     if (!it || (it.source !== 'pending' && it.verdict === v)) return
     qc.setQueryData(['grading', 'result', pid], withVerdict(cur, id, v))
     setSaving(n => n + 1)
+    const mine = ++markSeq.current
     try {
+      // 主进程对同一张卷子的「看一眼」是一个接一个跑的；快速连点时，只认最后一次的返回值，旧的丢掉，免得分数回弹
       const x = await grading.review([{ itemId: id, verdict: v }])
+      if (mine !== markSeq.current) return
       setResult(x)
       if (x.textsUpdated === false) message.warning('对错已保存，但讲解和话术没来得及更新，可以点「重新分析」再写一遍')
     } catch (e) {

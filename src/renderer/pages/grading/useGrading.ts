@@ -23,6 +23,8 @@ export function useGradePapers(studentId?: string) {
     queryFn: () => grading.papers(studentId, subject),
     refetchInterval: q => ((q.state.data ?? []).some(p => isBusy(p.status)) ? 2500 : false)
   })
+  // 卷子回到「排队中」（重试 / 重新分析）：上一轮留下的旧进度清掉，等待页不会先闪一下旧进度
+  useEffect(() => { clearProgress((q.data ?? []).filter(p => p.status === 'queued').map(p => p.id)) }, [q.data])
   return hidden.size && q.data ? { ...q, data: q.data.filter(p => !hidden.has(p.id)) } : q
 }
 
@@ -34,6 +36,15 @@ let progressStarted = false
 
 function setProgress(p: JobProgress): void {
   progressMap = { ...progressMap, [p.paperId]: p }
+  progressListeners.forEach(l => l())
+}
+
+/** 清掉这些卷子留着的旧进度项 */
+export function clearProgress(ids: string[]): void {
+  if (!ids.some(id => id in progressMap)) return
+  const next = { ...progressMap }
+  for (const id of ids) delete next[id]
+  progressMap = next
   progressListeners.forEach(l => l())
 }
 
