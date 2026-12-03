@@ -18,6 +18,10 @@ import { fillTemplate } from '../parse/batch'
 import { convertImageToPngMac, isOcrAvailable, ocrImage, OcrError } from '../pipeline/ocr'
 import type { JobProgress } from '../types'
 import type { GradeItem, GradeResult } from '../../shared/grading'
+import { rightAnswerOf } from '../../shared/grading'
+
+/** 进度事件里带的答案片段：只截一小段，空的不带 */
+const clip = (s: unknown): string | undefined => { const t = String(s ?? '').trim().slice(0, 40); return t || undefined }
 import {
   bindingStripRects, cropBgra, decideRotation, enhanceMarks, findSpreadSplit, linesInRect, outerMarginRects, paintRects, photoQuality, privacyRects, rotateBgra, rotateBox
 } from './photo-prep'
@@ -403,7 +407,7 @@ export async function runGradePaper(paperId: string, ctx: PipelineCtx): Promise<
     const r = await readStrips(paperId, subject, prepared.pages, ctx, (p, m) => say('read', p, m), (raw, done, total) => {
       const part = buildItems(raw, small, subject)
       g.readDone = done; g.readTotal = total
-      g.marks = part.map(i => ({ no: i.no, photo: i.photo, page: i.page, box: i.box, v: kindOfItem(i) }))
+      g.marks = part.map(i => ({ no: i.no, photo: i.photo, page: i.page, box: i.box, v: kindOfItem(i), sec: i.sec || undefined, ...(kindOfItem(i) === 'wrong' ? { kid: clip(i.studentAnswer), right: clip(rightAnswerOf(i)) } : {}) }))
       g.seen = g.marks.length; g.wrong = g.marks.filter(m => m.v === 'wrong').length
     })
     check(ctx)

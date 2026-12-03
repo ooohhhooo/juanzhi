@@ -82,7 +82,7 @@ export default function ResultPage() {
 
   const stageItems = useMemo(() => (r ? stageItemsOf(r.items) : []), [r])
   const scoreInfo = useMemo(() => (r && !isBusy(r.paper.status) && r.paper.status !== 'failed' ? computeScore(r.items, r.paper.fullScore) : null), [r])
-  const reveal = useScoreReveal(pid, scoreInfo)
+  const reveal = useScoreReveal(pid, scoreInfo, r?.paper.scoreWritten)
 
   if (isLoading) return <Page className="ewb-gr-page"><Skeleton active /></Page>
   if (error || !r) return <Page className="ewb-gr-page"><EmptyState title="没找到这份卷子" description="可能已经被删除了。" action={<Btn onClick={() => nav('/students')}>回到学员</Btn>} /></Page>
@@ -248,11 +248,10 @@ export default function ResultPage() {
           <h1 className="ewb-lib-title" data-testid="grading-paper-title">{paper.title || '未命名的卷子'}</h1>
           <p className="ewb-lib-sub">
             {busy ? '刚刚上传' : shortDate(paper.examDate)} · {paper.photoCount} 张照片 · 以学校老师的红笔批改为准
-            {!busy && !failed && paper.scoreWritten ? ` · 卷面分 ${paper.scoreWritten}` : ''}
           </p>
           {!busy && !failed && r.summary && <p className="ewb-gr-sum__text" data-testid="grading-summary-text">{r.summary}</p>}
         </div>
-        {scoreInfo && <ScoreBlock info={scoreInfo} reveal={reveal} />}
+        {scoreInfo && <ScoreBlock info={scoreInfo} reveal={reveal} written={paper.scoreWritten} fullScore={paper.fullScore} />}
       </header>
 
       {busy && <WaitingWorkspace r={r} prog={prog[pid]} queuedBehind={queuedBehind} />}

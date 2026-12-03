@@ -94,6 +94,7 @@ export default function WaitingWorkspace({ r, prog, queuedBehind }: { r: GradeRe
                 <li key={c.key} className={`ewb-gr-fc${c.key === newestKey ? ' is-new' : ''}`} data-testid="grading-found-card">
                   {c.key === newestKey ? <span className="ewb-gr-newb">新</span> : <span className="ewb-gr-chip ewb-gr-chip--wrong"><X size={13} aria-hidden />错</span>}
                   <b>{c.title}</b>
+                  {c.kid && c.right && <span className="ewb-gr-fc__ans">孩子写 {c.kid}，应为 {c.right}</span>}
                   <span className="ewb-gr-fc__when ewb-gr-dim">{ago(c.key)}</span>
                 </li>
               ))}

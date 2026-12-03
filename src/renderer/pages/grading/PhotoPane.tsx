@@ -19,6 +19,8 @@ export interface StageItem {
   page: number
   box: [number, number, number, number] | null
   title: string
+  kid?: string
+  right?: string
 }
 
 export const stageItemsOf = (items: GradeItem[]): StageItem[] =>
@@ -26,7 +28,7 @@ export const stageItemsOf = (items: GradeItem[]): StageItem[] =>
 
 export const stageMarksOf = (marks: GradeProgressMark[]): StageItem[] => {
   const m = new Map<string, StageItem>()
-  for (const x of marks) m.set(`m${x.photo}-${x.page}-${x.no}`, { key: `m${x.photo}-${x.page}-${x.no}`, no: x.no, kind: x.v, photo: x.photo, page: x.page, box: x.box, title: `第 ${x.no} 题` })
+  for (const x of marks) m.set(`m${x.photo}-${x.page}-${x.no}`, { key: `m${x.photo}-${x.page}-${x.no}`, no: x.no, kind: x.v, photo: x.photo, page: x.page, box: x.box, title: itemTitle(x.sec ?? '', x.no) || `第 ${x.no} 题`, kid: x.kid, right: x.right })
   return [...m.values()]
 }
 

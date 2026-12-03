@@ -12,6 +12,11 @@ export interface GradeProgressMark {
   page: number
   box: [number, number, number, number] | null
   v: MarkKind3
+  /** 大题名（如「一、单项选择」），界面和结果页一样写成「第一大题 · 第 2 题」 */
+  sec?: string
+  /** 判错的题：孩子写的和正确答案（读题时已有；没有就不带）。只在本机显示，不含姓名 */
+  kid?: string
+  right?: string
 }
 
 /** 批改进度事件（job:progress 的 grade 字段）。没有逐题信息的步骤，只有 step 和 stepSeconds */
