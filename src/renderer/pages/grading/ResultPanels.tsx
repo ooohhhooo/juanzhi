@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { App, Input, Switch } from 'antd'
 import { useQuery } from '@tanstack/react-query'
-import { Check, ClipboardCopy, HelpCircle, X } from 'lucide-react'
+import { ArrowRight, Check, ClipboardCopy, HelpCircle, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { CourseHit, GradeResult } from '../../../shared/grading'
 import { Btn, EmptyState, Icon } from '../../design'
 import { grading } from './gradingApi'
 import { parseExplain } from '../../../shared/grading'
+import { diffAnswer } from '../../../shared/grading-ui'
 import { itemLabel, markKind, pct } from './gradingText'
 
 /** 错题讲解：错在哪儿 / 知识点考察 / 做题方法 三行带小标题，口诀大招单独一个框（没有口诀不显示）。老数据（一整段话）只显示「错在哪儿」 */
@@ -50,23 +51,54 @@ function CropImg({ id, label }: { id: number; label: string }) {
   return data ? <img className="ewb-gr-crop" src={data} alt={`${label} 的小截图`} /> : <div className="ewb-gr-crop ewb-gr-crop--ph" aria-hidden />
 }
 
-/** 错题：每题 截图、孩子写的、正确答案、白话讲解、知识点、对应课程 */
-export function WrongList({ r, focusId }: { r: GradeResult; focusId: number | null }) {
+/** 孩子写的 / 正确答案并排：孩子的答案加删除线，正确答案里和孩子答案不同的部分用绿色高亮 */
+export function AnswerCompare({ it }: { it: GradeResult['items'][number] }) {
+  const stu = isNoAnswer(it.studentAnswer) ? '' : it.studentAnswer
+  const right = it.rightAnswer || (isNoAnswer(it.aiAnswer) ? '见讲解' : it.aiAnswer)
+  const d = diffAnswer(stu, right)
+  return (
+    <div className="ewb-gr-cmp" data-testid="grading-compare">
+      <span className="ewb-gr-cmp__w ewb-gr-cmp__w--kid"><small>孩子写的</small>{stu ? <s data-testid="grading-kid-answer">{stu}</s> : <b>看不清</b>}</span>
+      <ArrowRight size={16} className="ewb-gr-cmp__arrow" aria-hidden />
+      <span className="ewb-gr-cmp__w ewb-gr-cmp__w--right"><small>正确答案</small>
+        <b data-testid="grading-right-answer">{d.pre}{d.diff && <mark data-testid="grading-answer-diff">{d.diff}</mark>}{d.suf}</b>
+      </span>
+    </div>
+  )
+}
+
+/** 错题：选中的一张完整展开（原题、孩子写的 vs 正确答案、四段讲解、课程），其余收成一行摘要；入场错峰上浮 */
+export function WrongList({ r, activeId, zoomed, onSelect }: { r: GradeResult; activeId: number | null; zoomed: boolean; onSelect: (id: number) => void }) {
   const wrong = r.items.filter(i => markKind(i) === 'wrong')
-  useEffect(() => { if (focusId != null) document.querySelector(`[data-item-id="${focusId}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [focusId])
-  if (!wrong.length) return <EmptyState inline title="没有错题" description={r.paper.counts.pending ? '还有题拿不准，点上面的提示看一眼后再来看。' : '这份卷子没有错题，可以夸夸孩子。'} />
+  useEffect(() => { if (activeId != null) document.querySelector(`[data-item-id="${activeId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [activeId])
+  if (!wrong.length) return <EmptyState inline title="没有错题" description={r.paper.counts.pending ? '还有题拿不准，点上面的主按钮看一眼后再来看。' : '这份卷子没有错题，可以夸夸孩子。'} />
   return (
     <ol className="ewb-gr-wrong" data-testid="grading-wrong-list">
-      {wrong.map(it => {
+      {wrong.map((it, n) => {
         const kp = r.weakKps.find(k => k.kp === it.kpMain)
+        const on = activeId === it.id
+        const style = { animationDelay: `${Math.min(n, 6) * 70}ms` }
+        if (!on) {
+          const stu = isNoAnswer(it.studentAnswer) ? '' : it.studentAnswer
+          const right = it.rightAnswer || (isNoAnswer(it.aiAnswer) ? '' : it.aiAnswer)
+          return (
+            <li key={it.id} className="ewb-gr-wcard ewb-gr-wcard--mini" style={style} data-testid="grading-wrong-item" data-item-id={it.id}>
+              <button type="button" className="ewb-gr-mini" onClick={() => onSelect(it.id)} data-testid="grading-wrong-mini">
+                <span className="ewb-gr-chip ewb-gr-chip--wrong"><Icon as={X} size={13} />错</span>
+                <b>{itemLabel(it)}</b>
+                <span className="ewb-gr-mini__s">{stu ? <>孩子写 <s>{stu}</s>{right ? <>，应为 {right}</> : null}</> : right ? <>应为 {right}</> : '点开看讲解'}</span>
+              </button>
+            </li>
+          )
+        }
         return (
-          <li key={it.id} className={`ewb-gr-wrong__item${focusId === it.id ? ' is-focus' : ''}`} data-testid="grading-wrong-item" data-item-id={it.id}>
-            <div className="ewb-gr-wrong__top"><span className="ewb-gr-chip ewb-gr-chip--wrong"><Icon as={X} size={13} />错</span><b>{itemLabel(it)}</b></div>
+          <li key={it.id} className="ewb-gr-wcard is-on" style={style} data-testid="grading-wrong-item" data-item-id={it.id} data-active="true">
+            <div className="ewb-gr-wrong__top">
+              <span className="ewb-gr-chip ewb-gr-chip--wrong"><Icon as={X} size={13} />错</span><b>{itemLabel(it)}</b>
+              {zoomed && <span className="ewb-gr-dim ewb-gr-wrong__loc">原卷已定位到这道题</span>}
+            </div>
             <CropImg id={it.id} label={itemLabel(it)} />
-            <dl className="ewb-gr-review__facts">
-              <div><dt>孩子写的</dt><dd>{isNoAnswer(it.studentAnswer) ? '看不清' : it.studentAnswer}</dd></div>
-              <div><dt>正确答案</dt><dd>{it.rightAnswer || (isNoAnswer(it.aiAnswer) ? '见讲解' : it.aiAnswer)}</dd></div>
-            </dl>
+            <AnswerCompare it={it} />
             <ExplainBlock explain={it.explain} />
             {kp && (
               <div className="ewb-gr-wrong__kp">
@@ -143,7 +175,7 @@ export function ParentMessage({ r }: { r: GradeResult }) {
     <div data-testid="grading-message">
       <Input.TextArea value={text} onChange={e => setText(e.target.value)} autoSize={{ minRows: 8, maxRows: 18 }} className="ewb-gr-msg" data-testid="grading-message-text" aria-label="给家长的话" />
       <div className="ewb-gr-msg__bar">
-        <Btn tone="primary" icon={copied ? Check : ClipboardCopy} onClick={copy} data-testid="grading-copy-message">{copied ? '已复制' : '一键复制'}</Btn>
+        <Btn tone="secondary" icon={copied ? Check : ClipboardCopy} onClick={copy} data-testid="grading-copy-message">{copied ? '已复制' : '一键复制'}</Btn>
         <Btn tone="quiet" disabled={text === r.parentMessage} onClick={() => setText(r.parentMessage)} data-testid="grading-message-reset">恢复成原来的</Btn>
         <span className="ewb-gr-dim">可以直接在框里改，改完再复制</span>
       </div>

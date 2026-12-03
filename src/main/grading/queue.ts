@@ -5,7 +5,10 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { Notification } from 'electron'
 import { getDb } from '../db'
+import { getMainWindow } from '../window'
+import type { JobProgress } from '../types'
 import { notifyDataChanged, sendProgress } from '../events'
 import { isPathAllowed } from '../allowedPaths'
 import { refreshPower, registerBusySource } from '../power'
@@ -13,7 +16,7 @@ import { log, shortId } from '../log'
 import type { GradeBatchReq, GradeRetryOpts, GradeUploadReq } from '../../shared/grading'
 import { summarizeErrors } from './strips'
 import { GradeCancelled, GradeError, runGradePaper } from './pipeline'
-import { clearAnalysis, createPaper, getPaperRow, getStudent, gradingDir, removePaper, removeStudent, replaceItems, rmPaperFiles, saveStudent, setPaperStatus } from './store'
+import { clearAnalysis, createPaper, getPaper, getPaperRow, getStudent, gradingDir, removePaper, removeStudent, replaceItems, rmPaperFiles, saveStudent, setPaperStatus } from './store'
 
 const PHOTO_EXT = ['.jpg', '.jpeg', '.png', '.heic', '.webp']
 const MAX_PHOTOS = 6
@@ -24,6 +27,55 @@ let current: { id: string; abort: AbortController } | null = null
 let running = false
 
 registerBusySource(() => current !== null || waiting.length > 0)
+
+/** 每份在处理的卷子最近一条进度（界面刚打开、还没收到新事件时用它补上） */
+const lastProgress = new Map<string, JobProgress>()
+export function progressSnapshot(): JobProgress[] { return [...lastProgress.values()] }
+function trackProgress(p: JobProgress): void { lastProgress.set(p.paperId, p); sendProgress(p) }
+
+let doneSeq = 0
+/** 批完：窗口不在前台时发系统通知（通知只在本机显示，可以写学员名），在前台时只给界面发事件、由界面弹应用内提示 */
+function announceDone(paperId: string): void {
+  try {
+    const p = getPaper(paperId)
+    if (!p || (p.status !== 'done' && p.status !== 'review')) return
+    const st = getStudent(p.studentId)
+    const who = st ? (st.name.trim() || st.code) : ''
+    const wrong = p.counts.wrong + p.counts.half
+    const title = p.title || '卷子'
+    const body = `${who}的《${title}》批完了：错 ${wrong} 题${p.counts.pending ? `，${p.counts.pending} 题拿不准` : ''}`
+    const win = getMainWindow()
+    const foreground = !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
+    let notified = false
+    if (!foreground && notifyEnabled() && Notification.isSupported()) {
+      const n = new Notification({ title: '批改完成', body, silent: false })
+      n.on('click', () => {
+        const w = getMainWindow()
+        if (!w || w.isDestroyed()) return
+        if (w.isMinimized()) w.restore()
+        w.show(); w.focus()
+        w.webContents.send('grading:open', { studentId: p.studentId, paperId })
+      })
+      n.show()
+      notified = true
+    }
+    getMainWindow()?.webContents.send('grading:done', { seq: ++doneSeq, paperId, studentId: p.studentId, who, title, wrong, pending: p.counts.pending, notified })
+  } catch (e) { console.warn(`[grading] 批完提醒失败: ${(e as Error).message}`) }
+}
+
+/** 「批完提醒」开关（settings 表 grading_prefs.notify，默认开） */
+export function readPrefs(): { notify: boolean; lastTitle: string; lastStudentId: string } {
+  try {
+    const row = getDb().prepare("SELECT value_json FROM settings WHERE key = 'grading_prefs'").get() as { value_json: string } | undefined
+    const v = row ? JSON.parse(row.value_json) : {}
+    return { notify: v.notify !== false, lastTitle: typeof v.lastTitle === 'string' ? v.lastTitle : '', lastStudentId: typeof v.lastStudentId === 'string' ? v.lastStudentId : '' }
+  } catch { return { notify: true, lastTitle: '', lastStudentId: '' } }
+}
+export function writePrefs(patch: Partial<{ notify: boolean; lastTitle: string; lastStudentId: string }>): void {
+  const next = { ...readPrefs(), ...patch }
+  getDb().prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)').run('grading_prefs', JSON.stringify(next))
+}
+const notifyEnabled = (): boolean => readPrefs().notify
 
 export function isGradingActive(paperId: string): boolean {
   return current?.id === paperId || waiting.includes(paperId)
@@ -43,7 +95,9 @@ async function drain(): Promise<void> {
       const t0 = Date.now()
       log.info('grading', '开始处理批改卷', { paper: shortId(id) })
       try {
-        await runGradePaper(id, { signal: abort.signal, onProgress: sendProgress })
+        await runGradePaper(id, { signal: abort.signal, onProgress: trackProgress })
+        lastProgress.delete(id)
+        announceDone(id)
         log.info('grading', '批改卷处理完成', { paper: shortId(id), ms: Date.now() - t0 })
       } catch (e) {
         if (getPaperRow(id)) {
@@ -54,6 +108,7 @@ async function drain(): Promise<void> {
         log.warn('grading', '批改卷处理失败', { paper: shortId(id), ms: Date.now() - t0 })
         console.warn(`[grading] 处理失败 ${shortId(id)}: ${(e as Error).message}`)
       }
+      lastProgress.delete(id)
       current = null
       notifyDataChanged('grading')
       refreshPower()

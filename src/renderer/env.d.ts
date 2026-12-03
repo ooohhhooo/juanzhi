@@ -422,6 +422,7 @@ interface JobProgress {
   stage: string
   progress: number
   message: string
+  grade?: import('../shared/grading-ui').GradeProgressInfo
 }
 
 interface OcrLine {
@@ -567,6 +568,10 @@ interface ElectronAPI {
     renewalReport(studentId: string, subject?: string): Promise<{ saved: boolean; path?: string }>
     moved(subject?: string): Promise<Array<{ paperId: string; studentId: string; from: string; to: string }>>
     movedDismiss(paperIds: string[]): Promise<boolean>
+    progress(): Promise<JobProgress[]>
+    prefsGet(): Promise<{ notify: boolean; lastTitle: string; lastStudentId: string }>
+    prefsSet(p: { notify?: boolean; lastTitle?: string; lastStudentId?: string }): Promise<boolean>
+    pastedImage(bytes: Uint8Array): Promise<{ path: string; name: string }>
     overview(req: import('../shared/grading').OverviewReq): Promise<import('../shared/grading').OverviewResult>
   }
 }

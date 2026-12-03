@@ -2,11 +2,13 @@
  * 1.7 批改卷分析的 IPC（设计稿第五节）。真名只在显示和导出到本机时出现，发给 AI 的内容只用学员代号。
  */
 import { ipcMain, dialog } from 'electron'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
 import { getDb } from '../db'
 import { notifyDataChanged } from '../events'
-import { isPathAllowed } from '../allowedPaths'
+import { allowPath, isPathAllowed } from '../allowedPaths'
 import { getMainWindow } from '../window'
 import { isValidYmd } from '../../shared/grading'
 import { SUBJECT_IDS, asSubject } from '../../shared/subject'
@@ -14,7 +16,7 @@ import type { CourseHit, GradeItem, GradeResult, GradeReviewResult, OverviewResu
 import {
   dismissMoved, getItem, getPaper, listMovedFrom, markSubjectFixed, getResult, getStudent, kpInfoMap, kpRowsAll, kpRowsOfStudent, listPapers, listStudents, removeStudent, saveStudent, setHumanVerdict, updatePaperFields
 } from '../grading/store'
-import { cancelGrading, isGradingActive, removeGradingPaper, retryGrading, uploadGradeBatch, uploadGradePaper } from '../grading/queue'
+import { cancelGrading, isGradingActive, progressSnapshot, readPrefs, writePrefs, removeGradingPaper, retryGrading, uploadGradeBatch, uploadGradePaper } from '../grading/queue'
 import { cropItem, finishStatus, pageFile, readNameHint, refreshPaperTexts } from '../grading/pipeline'
 import { computeKpStates, computeOverview } from '../grading/kp-state'
 import { courseHitsFor } from '../grading/course-hit'
@@ -212,6 +214,33 @@ export function registerGradingIpc(): void {
   /** 在这个学科下传的、被自动放到别的学科的卷子（老师还没点掉提示的） */
   ipcMain.handle('grading:moved', async (_e, rawSubject?: unknown) => listMovedFrom(asSubject(rawSubject)))
   ipcMain.handle('grading:movedDismiss', async (_e, raw: unknown) => { dismissMoved(z.array(Id).max(500).parse(raw)); return true })
+
+  /** 正在处理的卷子最近一条进度（界面刚打开时补上；只有题号和对错，不含姓名） */
+  ipcMain.handle('grading:progress', async () => progressSnapshot())
+
+  /** 批完提醒开关、上次的考试名和学员（存在 settings 表的 grading_prefs 里） */
+  ipcMain.handle('grading:prefsGet', async () => readPrefs())
+  ipcMain.handle('grading:prefsSet', async (_e, raw: unknown) => {
+    const p = z.object({ notify: z.boolean().optional(), lastTitle: z.string().max(80).optional(), lastStudentId: z.string().max(64).optional() }).parse(raw)
+    writePrefs(p)
+    return true
+  })
+
+  /** 粘贴进来的截图（比如微信里复制的图）：存成临时文件、登记授权，当作一张照片。只认真的图片（看文件头），最大 40MB */
+  ipcMain.handle('grading:pastedImage', async (_e, raw: unknown) => {
+    const bytes = z.custom<Uint8Array>(v => v instanceof Uint8Array, '不是图片数据').parse(raw)
+    if (bytes.byteLength < 16 || bytes.byteLength > 40 * 1024 * 1024) throw new Error('剪贴板里的图片太大或不是图片')
+    const b = Buffer.from(bytes)
+    const ext = b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png'
+      : b[0] === 0xff && b[1] === 0xd8 ? 'jpg'
+      : b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'webp' : ''
+    if (!ext) throw new Error('剪贴板里的不是 jpg、png、webp 图片')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ewb-paste-'))
+    const file = path.join(dir, `微信截图.${ext}`)
+    fs.writeFileSync(file, b)
+    allowPath(file)
+    return { path: file, name: path.basename(file) }
+  })
 
   ipcMain.handle('grading:overview', async (_e, raw?: unknown) => buildOverview(OverviewSchema.parse(raw ?? {})))
 }

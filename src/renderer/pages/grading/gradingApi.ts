@@ -41,5 +41,9 @@ export const grading: G = {
   renewalReport: call('renewalReport'),
   moved: call('moved'),
   movedDismiss: call('movedDismiss'),
+  progress: call('progress'),
+  prefsGet: call('prefsGet'),
+  prefsSet: call('prefsSet'),
+  pastedImage: call('pastedImage'),
   overview: call('overview')
 }

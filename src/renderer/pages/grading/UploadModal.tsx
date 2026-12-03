@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { App, Input, Modal, Segmented, Select } from 'antd'
+import { useQuery } from '@tanstack/react-query'
 import { Images, Link2, Unlink, X } from 'lucide-react'
 import type { GradeBatchGroup, Student } from '../../../shared/grading'
 import { Btn, Icon } from '../../design'
@@ -9,7 +10,7 @@ import { PHOTO_EXT, friendlyPathErr, plainErr, studentName, today } from './grad
 import { useInvalidateGrading } from './useGrading'
 
 /** 一张待上传的照片：path 是本机路径；url 只有拖进来的才有（用来显示缩略图） */
-interface Photo { key: string; path: string; name: string; url?: string; who: string; joinPrev: boolean; hint?: string; manualSplit?: boolean }
+export interface Photo { key: string; path: string; name: string; url?: string; who: string; joinPrev: boolean; hint?: string; manualSplit?: boolean }
 
 /** who 的取值：'' 没选 / 学员编号 / 'new:名字' 当场新建 */
 const NEW = 'new:'
@@ -26,6 +27,34 @@ export function filesToPhotos(files: File[]): Photo[] {
     out.push({ key: `ph${++seq}`, path, name: f.name, url: URL.createObjectURL(f), who: '', joinPrev: false })
   }
   return out
+}
+
+/** 粘贴板里的图片（比如微信里复制的截图）→ 存成本机临时文件 → 当作照片 */
+export async function pastedToPhotos(files: File[]): Promise<Photo[]> {
+  const out: Photo[] = []
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue
+    const r = await grading.pastedImage(new Uint8Array(await f.arrayBuffer()))
+    out.push({ key: `ph${++seq}`, path: r.path, name: r.name, url: URL.createObjectURL(f), who: '', joinPrev: false })
+  }
+  return out
+}
+
+/** 监听 ⌘V / Ctrl+V：剪贴板里有图片就交给 cb（没有图片的普通文字粘贴不管） */
+export function usePasteImages(enabled: boolean, cb: (files: File[]) => void): void {
+  const ref = useRef(cb)
+  ref.current = cb
+  useEffect(() => {
+    if (!enabled) return
+    const onPaste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files ?? []).filter(f => f.type.startsWith('image/'))
+      if (!files.length) return
+      e.preventDefault()
+      ref.current(files)
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [enabled])
 }
 
 /** 选学员：可搜；搜不到时出现「新学员：xxx」，当场新建，不用填代号 */
@@ -56,7 +85,7 @@ export function matchStudent(hint: string, students: Student[]): string {
   return hit ? hit.id : NEW + h
 }
 
-export default function UploadModal({ open, onClose, students, initialFiles, initialStudentId }: { open: boolean; onClose: () => void; students: Student[]; initialFiles?: File[]; initialStudentId?: string }) {
+export default function UploadModal({ open, onClose, students, initialFiles, initialPasted, initialStudentId }: { open: boolean; onClose: () => void; students: Student[]; initialFiles?: File[]; initialPasted?: File[]; initialStudentId?: string }) {
   const { message } = App.useApp()
   const { subject, def } = useSubject()
   const refresh = useInvalidateGrading()
@@ -69,12 +98,59 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
   const [busy, setBusy] = useState(false)
   const studentsRef = useRef(students)
   studentsRef.current = students
+  const whoRef = useRef(who)
+  whoRef.current = who
+  const [hint, setHint] = useState('')
+  const tried = useRef(new Set<string>())
+  const { data: prefs } = useQuery({ queryKey: ['grading', 'prefs'], queryFn: () => grading.prefsGet(), enabled: open })
+  const prefApplied = useRef(false)
 
   useEffect(() => {
     if (!open) return
     setPhotos([]); setWho(initialStudentId ?? ''); setTitle(''); setDate(today()); setMode('one'); setBusy(false)
+    setHint(''); tried.current.clear(); prefApplied.current = false
     if (initialFiles?.length) { const ph = filesToPhotos(initialFiles); setPhotos(ph); if (ph.length > MAX_PER_PAPER) setMode('many') }
+    if (initialPasted?.length) void addPasted(initialPasted)
   }, [open])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 记住上次的考试名和学员：打开时填上（可以改） */
+  useEffect(() => {
+    if (!open || !prefs || prefApplied.current) return
+    prefApplied.current = true
+    if (prefs.lastTitle) setTitle(t => t || prefs.lastTitle)
+    if (!initialStudentId && prefs.lastStudentId && studentsRef.current.some(s => s.id === prefs.lastStudentId)) setWho(w => w || prefs.lastStudentId)
+  }, [open, prefs])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const addPasted = async (files: File[]) => {
+    try {
+      const ph = await pastedToPhotos(files)
+      if (ph.length) { addPaths(ph); message.success(`已放进 ${ph.length} 张粘贴的图片`) }
+    } catch (e) { message.error(plainErr(e)) }
+  }
+  usePasteImages(open, files => void addPasted(files))
+
+  /** 一份卷子：照片放进来后，从卷头读名字（只在本机），自动建议学员 */
+  useEffect(() => {
+    if (!open || mode !== 'one' || hint) return
+    const todo = photos.filter(p => !tried.current.has(p.key))
+    if (!todo.length) return
+    todo.forEach(p => tried.current.add(p.key))
+    let dead = false
+    ;(async () => {
+      for (const p of todo) {
+        let h = ''
+        try { h = (await grading.nameHint(p.path)).nameHint } catch { /* 读不出就算了 */ }
+        if (dead) return
+        if (h) {
+          setHint(h)
+          const m = matchStudent(h, studentsRef.current)
+          if (m && !m.startsWith(NEW) && !whoRef.current) setWho(m)
+          return
+        }
+      }
+    })()
+    return () => { dead = true }
+  }, [photos, mode, open, hint])
 
   /** 批量模式：本机读卷头名字，给每张照片建议是谁的（读不出就空着）；相邻同一个人默认并成一份 */
   const hinted = useRef(new Set<string>())
@@ -148,6 +224,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
     return gs
   }, [photos])
   const missing = mode === 'many' ? groups.filter(g => !g[0].who).length : (who ? 0 : 1)
+  const lack = [!photos.length ? '放照片' : '', mode === 'one' ? (who ? '' : '选学员') : missing > 0 ? `${missing} 份还没选学员` : '', mode === 'one' && photos.length > MAX_PER_PAPER ? '删掉几张照片（最多 6 张）' : ''].filter(Boolean)
   const canSubmit = photos.length > 0 && missing === 0 && !busy && (mode === 'many' || photos.length <= MAX_PER_PAPER)
 
   /** 这次提交时当场建的新学员：上传没成功、名下没有卷子的要删掉，别留空学员 */
@@ -190,6 +267,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
         else message.success(`已加入分析：${req.length} 份卷子，可以接着做别的`)
       }
       await dropEmptyNew()
+      void grading.prefsSet({ lastTitle: title.trim(), ...(mode === 'one' && !who.startsWith(NEW) ? { lastStudentId: who } : {}) }).catch(() => undefined)
       void refresh()
       onClose()
     } catch (e) {
@@ -209,9 +287,27 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
     </div>
   )
 
+  const stepWho = (n: number) => (
+    <div className="ewb-gr-step">
+      <div className="ewb-gr-step__n">{n}</div>
+      <div className="ewb-gr-step__body">
+        <div className="ewb-gr-step__t">这是谁的卷子</div>
+        <StudentPicker value={who} onChange={setWho} students={students} testid="grading-upload-student" />
+        {hint && (
+          <p className="ewb-gr-dim ewb-gr-hint2" data-testid="grading-upload-hint">
+            卷头读到：{hint}
+            {who && !who.startsWith(NEW) && students.find(s => s.id === who) ? '，已经帮你选好了，不对可以改' : ''}
+            {!who && <button type="button" className="ewb-gr-link" data-testid="grading-upload-hint-new" onClick={() => setWho(NEW + hint)}>当作新学员「{hint}」</button>}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+
   return (
     <Modal open={open} onCancel={busy ? undefined : onClose} destroyOnHidden width={760} title={`上传批改过的${def.name}卷子`} data-testid="grading-upload-modal"
       footer={[
+        !canSubmit && lack.length > 0 ? <span key="l" className="ewb-gr-lack" data-testid="grading-upload-lack">还差：{lack.join('、')}</span> : null,
         <Btn key="c" onClick={onClose} disabled={busy} data-testid="grading-upload-cancel">取消</Btn>,
         <Btn key="o" tone="primary" onClick={submit} disabled={!canSubmit} loading={busy} data-testid="grading-upload-submit">
           {mode === 'many' && groups.length > 0 ? `开始分析（${groups.length} 份）` : '开始分析'}
@@ -222,20 +318,10 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
         <Segmented block value={mode} onChange={v => setMode(v as 'one' | 'many')} data-testid="grading-upload-mode"
           options={[{ value: 'one', label: '一份卷子' }, { value: 'many', label: '一次传很多份' }]} />
 
-        {mode === 'one' && (
-          <div className="ewb-gr-step">
-            <div className="ewb-gr-step__n">1</div>
-            <div className="ewb-gr-step__body">
-              <div className="ewb-gr-step__t">这是谁的卷子</div>
-              <StudentPicker value={who} onChange={setWho} students={students} testid="grading-upload-student" />
-            </div>
-          </div>
-        )}
-
         <div className="ewb-gr-step">
-          <div className="ewb-gr-step__n">{mode === 'one' ? 2 : 1}</div>
+          <div className="ewb-gr-step__n">1</div>
           <div className="ewb-gr-step__body">
-            <div className="ewb-gr-step__t">放照片</div>
+            <div className="ewb-gr-step__t">放照片 <span className="ewb-gr-dim">（也可以直接 <kbd>⌘V</kbd> 粘贴微信截图）</span></div>
             {dropzone}
             {mode === 'one' && photos.length > 0 && (
               <ul className="ewb-gr-thumbs" data-testid="grading-upload-thumbs">
@@ -250,6 +336,8 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
             {mode === 'one' && photos.length > MAX_PER_PAPER && <p className="ewb-gr-warn">一份卷子最多 6 张，请删掉几张；很多份卷子请用「一次传很多份」</p>}
           </div>
         </div>
+
+        {mode === 'one' && stepWho(2)}
 
         {mode === 'many' && photos.length > 0 && (
           <div className="ewb-gr-step">
@@ -279,7 +367,7 @@ export default function UploadModal({ open, onClose, students, initialFiles, ini
         )}
 
         <div className="ewb-gr-step">
-          <div className="ewb-gr-step__n">{mode === 'one' ? 3 : 3}</div>
+          <div className="ewb-gr-step__n">3</div>
           <div className="ewb-gr-step__body">
             <div className="ewb-gr-step__t">考试名称和日期 <span className="ewb-gr-dim">（可以不填）</span></div>
             <div className="ewb-gr-fields">

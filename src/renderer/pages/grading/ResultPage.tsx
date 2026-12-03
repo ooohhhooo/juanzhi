@@ -1,44 +1,66 @@
-import React, { useEffect, useState } from 'react'
-import { App, Input, Modal, Select, Skeleton, Tabs } from 'antd'
+import React, { useEffect, useMemo, useState } from 'react'
+import { App, Dropdown, Input, Modal, Select, Skeleton, Tabs } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Check, FileText, Image as ImageIcon, Pencil, RotateCw, Trash2, X, HelpCircle } from 'lucide-react'
-import type { GradeResult } from '../../../shared/grading'
+import { AlertTriangle, ArrowLeft, Bell, FileText, Image as ImageIcon, MoreHorizontal, Pencil, RotateCw, Trash2 } from 'lucide-react'
+import type { GradeResult, Verdict } from '../../../shared/grading'
+import { computeScore } from '../../../shared/grading-ui'
 import { Btn, EmptyState, Icon, Page } from '../../design'
 import { useSubject } from '../../subject/SubjectContext'
+import { useUndoToast } from '../../components/UndoToast'
 import { SUBJECT_IDS, SUBJECTS, asSubject } from '../../../shared/subject'
 import '../../design/page-library.css'
 import './grading.css'
 import { grading } from './gradingApi'
-import { isBusy, plainErr, shortDate, STATUS_PLAIN, studentName, suggestOf } from './gradingText'
-import { useGradingProgress } from './useGrading'
-import { BusyBar, scoreText } from './StudentsPage'
-import PhotoPane from './PhotoPane'
+import { isBusy, markKind, plainErr, shortDate, studentName, suggestOf } from './gradingText'
+import { useGradePapers, useGradingProgress } from './useGrading'
+import PhotoPane, { stageItemsOf } from './PhotoPane'
 import ReviewFlow from './ReviewFlow'
+import WaitingWorkspace from './WaitingWorkspace'
+import { ScoreBlock, useScoreReveal } from './ScoreReveal'
 import { CourseMapTable, Overall, ParentMessage, PracticeList, WrongList } from './ResultPanels'
+
+/** 点页边标牌改对错后，先在本地把这道题和统计改掉（分数马上重算），再让主进程存下并重写讲解 */
+function withVerdict(r: GradeResult, itemId: number, v: Verdict): GradeResult {
+  const items = r.items.map(i => (i.id === itemId ? { ...i, verdict: v, source: 'human' as const, reviewReason: null } : i))
+  const c = { total: items.length, right: 0, wrong: 0, half: 0, unknown: 0, pending: 0 }
+  for (const i of items) {
+    if (i.source === 'pending') c.pending++
+    else if (i.verdict === 'right') c.right++
+    else if (i.verdict === 'wrong') c.wrong++
+    else if (i.verdict === 'half') c.half++
+    else c.unknown++
+  }
+  return { ...r, items, paper: { ...r.paper, counts: c } }
+}
 
 export default function ResultPage() {
   const { sid = '', pid = '' } = useParams()
   const nav = useNavigate()
   const qc = useQueryClient()
   const { message, modal } = App.useApp()
+  const undo = useUndoToast()
   const prog = useGradingProgress()
   const { subject } = useSubject()
+  const { data: allPapers = [] } = useGradePapers()
   const [eSubject, setESubject] = useState<string>('english')
   const [tab, setTab] = useState('wrong')
   const [reviewOpen, setReviewOpen] = useState(false)
-  const [focusId, setFocusId] = useState<number | null>(null)
+  const [activeId, setActiveId] = useState<number | null>(null)
+  const [zoomKey, setZoomKey] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [eTitle, setETitle] = useState('')
   const [eDate, setEDate] = useState('')
   const [eScore, setEScore] = useState('')
   const [retryOpen, setRetryOpen] = useState(false)
   const [busyOp, setBusyOp] = useState('')
+  const [saving, setSaving] = useState(0)
 
   const { data: r, isLoading, error } = useQuery({
     queryKey: ['grading', 'result', pid], queryFn: () => grading.result(pid),
     refetchInterval: q => (q.state.data && isBusy(q.state.data.paper.status) ? 2500 : false)
   })
+  const { data: prefs } = useQuery({ queryKey: ['grading', 'prefs'], queryFn: () => grading.prefsGet() })
   // 正在看的卷子不是当前学科（切了学科）：回到学员档案，不继续显示别的学科的内容
   const paperSubject = r?.paper.subject
   const studentIdOf = r?.student.id
@@ -46,6 +68,21 @@ export default function ResultPage() {
     if (paperSubject && paperSubject !== subject) nav(`/students/${sid || studentIdOf || ''}`, { replace: true })
   }, [paperSubject, subject])  // eslint-disable-line react-hooks/exhaustive-deps
   const setResult = (x: GradeResult) => { qc.setQueryData(['grading', 'result', pid], x); void qc.invalidateQueries({ queryKey: ['grading'], predicate: q => q.queryKey[1] !== 'result' }) }
+
+  // Esc 回到整页（有弹窗开着时不管）
+  useEffect(() => {
+    if (!zoomKey) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || reviewOpen || document.querySelector('.ant-modal-wrap, .ant-popover')) return
+      setZoomKey(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [zoomKey, reviewOpen])
+
+  const stageItems = useMemo(() => (r ? stageItemsOf(r.items) : []), [r])
+  const scoreInfo = useMemo(() => (r && !isBusy(r.paper.status) && r.paper.status !== 'failed' ? computeScore(r.items, r.paper.fullScore) : null), [r])
+  const reveal = useScoreReveal(pid, scoreInfo)
 
   if (isLoading) return <Page className="ewb-gr-page"><Skeleton active /></Page>
   if (error || !r) return <Page className="ewb-gr-page"><EmptyState title="没找到这份卷子" description="可能已经被删除了。" action={<Btn onClick={() => nav('/students')}>回到学员</Btn>} /></Page>
@@ -55,8 +92,9 @@ export default function ResultPage() {
   const pending = r.items.filter(i => i.source === 'pending')
   const busy = isBusy(paper.status)
   const failed = paper.status === 'failed'
-  const c = paper.counts
   const back = () => nav(`/students/${sid || student.id}`)
+  const wrongItems = r.items.filter(i => markKind(i) === 'wrong')
+  const shownActive = wrongItems.some(i => i.id === activeId) ? activeId : wrongItems[0]?.id ?? null
 
   const doExport = (fmt: 'docx' | 'png') => {
     // 还有拿不准的题：先提示一句（家长版里这些题不算错也不算对），可以继续导出
@@ -92,11 +130,18 @@ export default function ResultPage() {
       onOk: async () => { try { await grading.retry(pid, { reread: true }); void qc.invalidateQueries({ queryKey: ['grading'] }) } catch (e) { message.error(plainErr(e)) } }
     })
   }
-  const doDelete = () => modal.confirm({
-    title: '删除这份卷子？', content: '这份卷子的分析结果和照片会一起删掉，删了找不回来。', okText: '删除', okType: 'danger', cancelText: '先不删',
-    okButtonProps: { 'data-testid': 'grading-delete-ok' } as never,
-    onOk: async () => { try { await grading.paperRemove(pid); void qc.invalidateQueries({ queryKey: ['grading'] }); message.success('已删除'); back() } catch (e) { message.error(plainErr(e)) } }
-  })
+  /** 删除不再弹确认框：先隐藏、回到学员页，8 秒内可以撤销，时间到了才真正删 */
+  const doDelete = () => {
+    const title = paper.title || '这份卷子'
+    undo({
+      id: pid, text: `已删除《${title}》`,
+      commit: () => grading.paperRemove(pid),
+      onUndo: () => { void qc.invalidateQueries({ queryKey: ['grading'] }) },
+      onCommitted: () => { void qc.invalidateQueries({ queryKey: ['grading'] }) },
+      onError: e => message.error(plainErr(e))
+    })
+    back()
+  }
   const openEdit = () => { setESubject(paper.subject); setETitle(paper.title); setEDate(paper.examDate); setEScore(paper.scoreWritten ?? ''); setEditOpen(true) }
   const saveFields = async (changeSubject: boolean) => {
     try {
@@ -134,51 +179,83 @@ export default function ResultPage() {
       } catch (e) { message.error(plainErr(e)) }
     }
   })
-  const pick = (id: number) => {
-    const it = r.items.find(x => x.id === id)
-    if (!it) return
-    if (it.source === 'pending') { setReviewOpen(true); return }
-    setTab('wrong'); setFocusId(id)
+
+  /** 点页边标牌改对错：分数先在本地重算并滚动，再存到主进程（会重写讲解和话术，要几秒） */
+  const markItem = async (_key: string, id: number, v: Verdict) => {
+    const cur = qc.getQueryData<GradeResult>(['grading', 'result', pid]) ?? r
+    const it = cur.items.find(x => x.id === id)
+    if (!it || (it.source !== 'pending' && it.verdict === v)) return
+    qc.setQueryData(['grading', 'result', pid], withVerdict(cur, id, v))
+    setSaving(n => n + 1)
+    try {
+      const x = await grading.review([{ itemId: id, verdict: v }])
+      setResult(x)
+      if (x.textsUpdated === false) message.warning('对错已保存，但讲解和话术没来得及更新，可以点「重新分析」再写一遍')
+    } catch (e) {
+      message.error(plainErr(e))
+      void qc.invalidateQueries({ queryKey: ['grading'] })
+    } finally { setSaving(n => n - 1) }
   }
+  const pickStage = (key: string) => {
+    const it = stageItems.find(x => x.key === key)
+    if (!it || it.id == null) return
+    if (it.kind === 'unsure') { setReviewOpen(true); return }
+    setTab('wrong'); setActiveId(it.id); setZoomKey(key)
+  }
+  const selectCard = (id: number) => { setActiveId(id); setZoomKey(`i${id}`) }
+  const leave = () => { message.success(prefs?.notify === false ? '好，你先忙别的' : '好，批完会提醒你'); back() }
 
   const tabs = [
-    { key: 'wrong', label: <span data-testid="grading-tab-wrong">错题 {c.wrong + c.half}</span>, children: <WrongList r={r} focusId={focusId} /> },
+    { key: 'wrong', label: <span data-testid="grading-tab-wrong">错题 <sup className="ewb-gr-tabn">{wrongItems.length}</sup></span>, children: <WrongList r={r} activeId={shownActive} zoomed={!!zoomKey} onSelect={selectCard} /> },
     { key: 'practice', label: <span data-testid="grading-tab-practice">举一反三</span>, children: <PracticeList r={r} /> },
     { key: 'message', label: <span data-testid="grading-tab-message">家长话术</span>, children: <ParentMessage r={r} /> },
     { key: 'course', label: <span data-testid="grading-tab-course">课程对标</span>, children: <CourseMapTable r={r} /> },
     { key: 'overall', label: <span data-testid="grading-tab-overall">整卷情况</span>, children: <Overall r={r} /> }
   ]
 
+  const moreItems = [
+    ...(pending.length > 0 && !busy && !failed ? [{ key: 'docx', icon: <Icon as={FileText} size={15} />, label: '导出家长版（Word）', 'data-testid': 'grading-export-docx' }] : []),
+    { key: 'edit', icon: <Icon as={Pencil} size={15} />, label: '改名称、日期和学科', 'data-testid': 'grading-edit' },
+    { key: 'delete', icon: <Icon as={Trash2} size={15} />, label: '删除这份卷子', danger: true, 'data-testid': 'grading-delete' }
+  ]
+  const onMore = ({ key }: { key: string }) => { if (key === 'edit') openEdit(); else if (key === 'delete') doDelete(); else if (key === 'docx') doExport('docx') }
+  const queuedBehind = allPapers.filter(p => p.status === 'queued' && p.id !== pid).length
+
   return (
     <Page className="ewb-gr-page" data-testid="grading-result-page">
-      <button type="button" className="ewb-gr-back" onClick={back} data-testid="grading-back"><Icon as={ArrowLeft} size={16} />{studentName(student)}</button>
-      <header className="ewb-gr-head">
-        <div className="ewb-gr-head__main">
+      <div className="ewb-gr-bar">
+        <button type="button" className="ewb-gr-back" onClick={back} data-testid="grading-back"><Icon as={ArrowLeft} size={16} />{studentName(student)}{student.grade ? ` · ${student.grade}年级` : ''}</button>
+        <div className="ewb-gr-bar__acts">
+          {busy ? (
+            <Btn tone="primary" icon={Bell} onClick={leave} data-testid="grading-leave">{prefs?.notify === false ? '先去忙别的' : '先去忙别的，好了提醒我'}</Btn>
+          ) : !failed && (
+            <>
+              <Btn tone="quiet" icon={RotateCw} onClick={doRetry} data-testid="grading-retry">重新分析</Btn>
+              <Btn icon={ImageIcon} onClick={() => doExport('png')} loading={busyOp === 'png'} data-testid="grading-export-png">导出图片</Btn>
+              {pending.length > 0
+                ? <Btn tone="primary" onClick={() => setReviewOpen(true)} data-testid="grading-primary">先确认 {pending.length} 道拿不准的题</Btn>
+                : <Btn tone="primary" icon={FileText} onClick={() => doExport('docx')} loading={busyOp === 'docx'} data-testid="grading-primary">导出家长版</Btn>}
+            </>
+          )}
+          <Dropdown menu={{ items: moreItems, onClick: onMore }} trigger={['click']} placement="bottomRight">
+            <Btn icon={MoreHorizontal} data-testid="grading-more">更多</Btn>
+          </Dropdown>
+        </div>
+      </div>
+
+      <header className="ewb-gr-head2">
+        <div className="ewb-gr-head2__main">
           <h1 className="ewb-lib-title" data-testid="grading-paper-title">{paper.title || '未命名的卷子'}</h1>
-          <p className="ewb-lib-sub">{shortDate(paper.examDate)}　{studentName(student)}</p>
+          <p className="ewb-lib-sub">
+            {busy ? '刚刚上传' : shortDate(paper.examDate)} · {paper.photoCount} 张照片 · 以学校老师的红笔批改为准
+            {!busy && !failed && paper.scoreWritten ? ` · 卷面分 ${paper.scoreWritten}` : ''}
+          </p>
+          {!busy && !failed && r.summary && <p className="ewb-gr-sum__text" data-testid="grading-summary-text">{r.summary}</p>}
         </div>
-        {!busy && !failed && scoreText(paper.scoreWritten) && (
-          <div className="ewb-gr-head__score" data-testid="grading-score">
-            <b>{scoreText(paper.scoreWritten)}</b>
-            {paper.fullScore ? <span className="ewb-gr-dim">满分 {paper.fullScore}</span> : null}
-          </div>
-        )}
-        <div className="ewb-lib-actions">
-          <Btn icon={FileText} onClick={() => doExport('docx')} loading={busyOp === 'docx'} disabled={busy || failed} data-testid="grading-export-docx">导出家长版（Word）</Btn>
-          <Btn icon={ImageIcon} onClick={() => doExport('png')} loading={busyOp === 'png'} disabled={busy || failed} data-testid="grading-export-png">导出图片</Btn>
-          <Btn tone="quiet" icon={Pencil} onClick={openEdit} data-testid="grading-edit">改名称、日期和学科</Btn>
-          <Btn tone="quiet" icon={RotateCw} onClick={doRetry} disabled={busy} data-testid="grading-retry">重新分析</Btn>
-          <Btn tone="danger" icon={Trash2} onClick={doDelete} data-testid="grading-delete">删除</Btn>
-        </div>
+        {scoreInfo && <ScoreBlock info={scoreInfo} reveal={reveal} />}
       </header>
 
-      {busy && (
-        <div className="ewb-gr-state" data-testid="grading-busy-panel">
-          <h3>{STATUS_PLAIN[paper.status]}</h3>
-          <BusyBar paper={paper} prog={prog[paper.id]} />
-          <p className="ewb-gr-dim">一份卷子大约要几分钟。可以离开这个页面，分析完会自动出现在学员里。</p>
-        </div>
-      )}
+      {busy && <WaitingWorkspace r={r} prog={prog[pid]} queuedBehind={queuedBehind} />}
       {failed && (
         <div className="ewb-gr-state ewb-gr-state--fail" data-testid="grading-failed-panel">
           <h3><Icon as={AlertTriangle} size={18} /> 这份卷子没分析成功</h3>
@@ -188,43 +265,27 @@ export default function ResultPage() {
       )}
 
       {!busy && !failed && (
-        <>
-          <section className="ewb-gr-sum" data-testid="grading-summary">
-            <ul className="ewb-gr-stat">
-              <li className="ewb-gr-chip ewb-gr-chip--right" data-testid="grading-count-right"><Icon as={Check} size={13} />对 {c.right} 题</li>
-              <li className="ewb-gr-chip ewb-gr-chip--wrong" data-testid="grading-count-wrong"><Icon as={X} size={13} />错 {c.wrong + c.half} 题</li>
-              <li className="ewb-gr-chip ewb-gr-chip--unsure" data-testid="grading-count-unsure"><Icon as={HelpCircle} size={13} />拿不准 {Math.max(c.pending, c.unknown)} 题</li>
-            </ul>
-            {r.summary && <p className="ewb-gr-sum__text" data-testid="grading-summary-text">{r.summary}</p>}
-            {!scoreText(paper.scoreWritten) && <p className="ewb-gr-dim" data-testid="grading-score-missing">卷面分数没读到，可以点「改名称、日期和学科」手动填。</p>}
-            {r.notice && <p className="ewb-gr-dim" data-testid="grading-notice">{r.notice}。</p>}
-            {paper.photoSmall && <p className="ewb-gr-dim" data-testid="grading-small-note">这张照片比较小，有 {pending.filter(i => i.reviewReason === 'photo_small').length} 道题老师的批改看得不太清，请对着照片确认一下（大多数点「照读到的批改」就行）。</p>}
-          </section>
+        <div className="ewb-gr-notes">
+          {r.notice && <p className="ewb-gr-dim" data-testid="grading-notice">{r.notice}。</p>}
+          {paper.photoSmall && <p className="ewb-gr-dim" data-testid="grading-small-note">这张照片比较小，有 {pending.filter(i => i.reviewReason === 'photo_small').length} 道题老师的批改看得不太清，请对着照片确认一下（大多数点「照读到的批改」就行）。</p>}
+          {pending.length > 0 && bulkable.length > 0 && <Btn tone="quiet" onClick={bulkAll} data-testid="grading-banner-bulk">剩下的都照读到的批改（{bulkable.length} 道）</Btn>}
+        </div>
+      )}
 
-          {pending.length > 0 && (
-            <>
-              <button type="button" className="ewb-gr-alert" onClick={() => setReviewOpen(true)} data-testid="grading-review-banner">
-                <Icon as={HelpCircle} size={20} />
-                <span>有 <b>{pending.length}</b> 道题拿不准，请看一眼</span>
-                <span className="ewb-gr-alert__go">马上看 →</span>
-              </button>
-              {bulkable.length > 0 && <div className="ewb-gr-alert__bulk"><Btn tone="secondary" onClick={bulkAll} data-testid="grading-banner-bulk">剩下的都照读到的批改（{bulkable.length} 道）</Btn></div>}
-            </>
-          )}
-
-          <div className="ewb-gr-body">
-            <PhotoPane paperId={pid} items={r.items} onPick={pick} />
-            <div className="ewb-gr-right" data-testid="grading-right-pane">
-              <Tabs activeKey={tab} onChange={setTab} items={tabs} destroyOnHidden={false} />
-            </div>
+      {!busy && !failed && (
+        <div className="ewb-gr-body ewb-gr-body--in">
+          <PhotoPane paperId={pid} items={stageItems} onPick={pickStage} onMark={markItem} focusKey={zoomKey} onClearFocus={() => setZoomKey(null)}
+            caption={<>老师判错了？点页边的「对 / 错」就能改，分数马上重算{saving > 0 ? ' · 正在更新讲解…' : ''}{zoomKey ? <> · <kbd>Esc</kbd> 看整页</> : null}</>} />
+          <div className="ewb-gr-right" data-testid="grading-right-pane">
+            <Tabs activeKey={tab} onChange={setTab} items={tabs} destroyOnHidden={false} />
           </div>
-        </>
+        </div>
       )}
 
       <ReviewFlow open={reviewOpen} items={pending} onClose={() => setReviewOpen(false)} onSaved={setResult} />
       <Modal open={retryOpen} title="重新分析这份卷子" footer={null} onCancel={() => setRetryOpen(false)} destroyOnHidden data-testid="grading-retry-modal">
         <div className="ewb-gr-fields ewb-gr-fields--col">
-          <Btn tone="primary" onClick={() => void retryTexts()} data-testid="grading-retry-ok">重新写讲解和话术</Btn>
+          <Btn tone="secondary" onClick={() => void retryTexts()} data-testid="grading-retry-ok">重新写讲解和话术</Btn>
           <p className="ewb-gr-dim">保留你点过的对错，不重新读照片，不花读图的钱。</p>
           <Btn tone="danger" onClick={retryReread} data-testid="grading-retry-reread">重新读照片</Btn>
           <p className="ewb-gr-dim">把读出的题全部清掉，包括你点过的对错，再花一次读图的钱，整份重来。</p>
