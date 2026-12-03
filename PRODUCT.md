@@ -10,10 +10,10 @@ web
 
 ## Users
 
-- **运营** at a K12 online-education company (primary-school Chinese, math and English). They collect school exam papers, produce analysis for the boss, cut parent-facing material from it, and tell tutors what to emphasise. They don't know subject jargon (grammar terms, textbook editions), and they aren't technical. They're busy and want usable output in a few clicks.
+- **运营** at a K12 online-education company (primary-school Chinese, math and English). They collect school exam papers, produce analysis for parents and teachers, cut parent-facing material from it, and tell tutors what to emphasise. They don't know subject jargon (grammar terms, textbook editions), and they aren't technical. They're busy and want usable output in a few clicks.
 - **辅导老师**, of uneven ability. The weaker ones aren't subject specialists and aren't comfortable with software. They check AI-tagged questions, look up key and error-prone points, pull original-paper screenshots for lessons, and explain to parents in plain words what a child should practise.
 - **Readers of exports, who never open the app:**
-  - **老板**: wants decisions — 教研重点 and 课程卖点.
+  - **老师**: wants what to teach and how — 易错题 and 备课建议.
   - **家长**: wants plain words and what to practise at home.
 
 ## Product Purpose
@@ -28,7 +28,7 @@ Turn a pile of school exam papers (PDF, photos, Word) into knowledge-point evide
 
 ## Operating Context
 
-- **Where it's used:** office computers by day, at home in the evening (tutors preparing lessons), and **projected in meetings** to present to the boss. All three are confirmed.
+- **Where it's used:** office computers by day, at home in the evening (tutors preparing lessons), and **projected in meetings** to walk through learning-situation findings and align. All three are confirmed.
 - **Workflow:**
   1. Batch-import papers.
   2. AI parses them; papers wait in a processing queue.
@@ -69,7 +69,7 @@ Turn a pile of school exam papers (PDF, photos, Word) into knowledge-point evide
 
 1. **Plain words first.** No grammar jargon or internal codes on screen without a plain-language gloss and an example sentence.
 2. **Evidence beside every claim.** A number or conclusion is always one click from the original question.
-3. **The right version for each reader.** The boss sees decisions, parents see what to practise, teachers see how to teach it.
+3. **The right version for each reader.** Parents see what to practise, teachers see how to teach it.
 4. **Honest about small samples.** Don't present one paper's pattern as a trend.
 5. **Calm under waiting.** AI takes minutes, so always show what is happening and never lose work.
 

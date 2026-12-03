@@ -125,7 +125,8 @@ export const KIND_LABELS: Record<string, string> = {
   p3_tricks: '报告口诀', p4_variant_gen: '报告变形题', p4_variant_check: '变形题核对', p5_course_advice: '报告课程对照', p5_course_hint: '报告课程一句话',
   p2_yoy: '同比分析', p2_kp: '考点分析', 'parse-text': '试卷解析（文字）', 'parse-vision': '试卷解析（读图）', 'test-text': '连接测试', 'test-vision': '连接测试', agent: '助手'
 }
-export const kindLabel = (k: string) => KIND_LABELS[k] ?? k
+/** 已删除的功能留下的用量记录（数据不删）：p3_boss 是 1.7.2 去掉的旧报告版本，其他不认识的 key 一律兜底，界面上不露原始 key */
+export const kindLabel = (k: string) => KIND_LABELS[k] ?? (k === 'p3_boss' ? '报告（旧版，已停用）' : '其他（旧功能）')
 
 /** 跟踪同时进行的任务：并发的任务花费混在一起算不准，标记为重叠后不记录 */
 export function createSpendTracker() {
