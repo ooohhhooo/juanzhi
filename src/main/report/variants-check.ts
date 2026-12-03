@@ -118,7 +118,7 @@ export function validateVariants(raw: string, ctx: { kpCodes: string[]; original
     const mine = tokensOf(`${stem} ${options.join(' ')}`, !english)
     if (origSets.some(o => jaccard(mine, o) >= COPY_THRESHOLD)) problems.push('和原卷的题太像（疑似照抄）')
     const oov = english ? outOfVocab([stem, ...options], ctx.vocab) : []   // 词汇超纲只查英语
-    if (oov.length) hints.push(`含超出范围的词：${oov.slice(0, 6).join('、')}`)
+    if (oov.length) hints.push(`有几个词对这个年级可能偏难，请留意：${oov.slice(0, 6).join('、')}`)
     if (explanation.length > 80) hints.push('讲解偏长')
     if (!explanation) hints.push('没有讲解')
     out.push({ seq: 0, kp_code, qtype, stem, options, answer, explanation, changed, hints, problems })

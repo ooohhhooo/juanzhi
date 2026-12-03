@@ -67,7 +67,7 @@ assert.deepEqual(outOfVocab(['anything goes'], new Set()), [], '白名单为空�
 const bigVocab = new Set([...vocab, ...Array.from({ length: 100 }, (_, i) => `filler${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`)])
 const oov = run([q({ stem: 'Mia has two spectacular pens. These are my ____.' })], { vocab: bigVocab })
 assert.deepEqual(oov.variants[0].problems, [], '超纲词不阻断')
-assert.ok(oov.variants[0].hints.some(h => /超出范围的词.*spectacular/.test(h)))
+assert.ok(oov.variants[0].hints.some(h => /偏难.*spectacular/.test(h)))
 
 // 不是 JSON / 空
 assert.ok(validateVariants('这不是 JSON', { kpCodes: [], originals: [], vocab: new Set() }).error)

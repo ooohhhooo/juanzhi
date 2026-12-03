@@ -6,16 +6,16 @@ import { stripUnknownCitations } from '../../shared/citation.ts'
 import { checkRulesFor, markFindings, removeSentence, ruleTalk, splitSentences } from '../../shared/factcheck.ts'
 import { asSubject } from '../../shared/subject.ts'
 import { hasOverclaim } from './teacher-sections.ts'
-import { fixBackticks, hasBossReviewLine, markdownToWechat, parentBodyLength, parentItemCount, PARENT_MIN_CHARS, PARENT_MIN_ITEMS, sanitizeParent, setBossReviewLine, stripInternalCodes, topScoreGapWarning } from '../../shared/report-post.ts'
-import { bossJargon, fixParent, fixTeacherExamples, softenOverclaims } from '../../shared/parent-fix.ts'
+import { fixBackticks, markdownToWechat, parentBodyLength, parentItemCount, PARENT_MIN_CHARS, PARENT_MIN_ITEMS, sanitizeParent, stripInternalCodes } from '../../shared/report-post.ts'
+import { fixParent, fixTeacherExamples } from '../../shared/parent-fix.ts'
 import type { KpEvidence } from '../../shared/parent-fix.ts'
 import type { ReportReader } from '../../shared/report-post.ts'
 import { ensureSampleWarning } from '../stats/p3.ts'
 import type { UnverifiedItem } from '../ai/chunk.ts'
 
 /** 各版本在默认提示词里规定的最后一节（缺了很可能被截断；家长版没有固定小节，不检查） */
-const FINAL_SECTION: Record<ReportReader, RegExp | null> = { full: /^#{1,3}\s*教学建议/m, boss: /^#{1,3}\s*风险提示/m, teacher: /^#{1,3}\s*(?:学习进步建议|备课建议)/m, parent: null }
-const FINAL_NAME: Record<ReportReader, string> = { full: '教学建议', boss: '风险提示', teacher: '学习进步建议', parent: '' }
+const FINAL_SECTION: Record<ReportReader, RegExp | null> = { full: /^#{1,3}\s*教学建议/m, teacher: /^#{1,3}\s*(?:学习进步建议|备课建议)/m, parent: null }
+const FINAL_NAME: Record<ReportReader, string> = { full: '教学建议', teacher: '学习进步建议', parent: '' }
 
 /** 去掉模型自己写的一级标题（标题由程序按年级 / 学期 / 学年 / 日期统一生成） */
 export function dropLeadingH1(md: string): string {
@@ -34,12 +34,8 @@ export function finishReport(o: {
   raw: string; reader: ReportReader; title: string; knownRefs: Set<string>; knownCodes: string[]; sampleWarning: string; evidence: string[]; usedDefaultPrompt: boolean
   /** 每个知识点的白话 / 例句（家长版、老师版校对例句用）；不传就不校对例句 */
   evidenceKps?: KpEvidence[]
-  /** 老板版标题下面那一行（程序写）；不传就沿用模型写的说明 */
-  bossLine?: string
-  /** 范围里的卷子份数（样本少于 3 份时不能写难点结论） */
+  /** 范围里的卷子份数 */
   papers?: number
-  /** 分值最高的大类（占总分的比例 0–1）：老板版没把它放进重点、结论里又没提时给一条提示 */
-  topScore?: { name: string; share: number } | null
   /** 考试类型（期中 / 期末……）：家长版开头问候里写；不传就不写具体类型 */
   examLabel?: string | null
   /** 学科（缺省英语）：决定事实核对的办法、家长版问候语，以及警告文案里的学科词 */
@@ -76,18 +72,6 @@ export function finishReport(o: {
     const nItems = parentItemCount(body)
     if (nItems < PARENT_MIN_ITEMS || parentBodyLength(body) < PARENT_MIN_CHARS) warnings.push(`家长版内容太少（只剩 ${nItems} 条要点，可能被删减或没写完），不能核对通过，请重新生成`)
   }
-  if (o.reader === 'boss') {
-    // 样本少时程序已经声明「不下难点结论」，正文不能再写「可能全部易错」这类结论
-    if ((o.papers ?? 99) < 3) {
-      const soft = softenOverclaims(body)
-      body = soft.text
-      if (soft.changed) warnings.push(`老板版里有 ${soft.changed} 处写了难点结论，但只有 ${o.papers} 份卷子，已改成「AI 估计」的说法`)
-    }
-    const gap = topScoreGapWarning(body, o.topScore)
-    if (gap) warnings.push(gap)
-    const jargon = bossJargon(body)
-    if (jargon.length) warnings.push(`老板版里还有老板看不懂的词（${jargon.join('、')}），发出去之前请改成大白话`)
-  }
   if (o.reader === 'teacher' && o.evidenceKps && subject === 'english') {   // 老师版例句校对只对英语开（按英文词对照）
     const fixedT = fixTeacherExamples(body, o.evidenceKps)
     body = fixedT.text
@@ -102,22 +86,12 @@ export function finishReport(o: {
   const remaining = checkRulesFor(subject, body, o.evidence)
   // 家长版不写标题（老师口吻：开头就是「各位家长好」）；其他版本标题由程序写
   let text = o.reader === 'parent' ? body.replace(/^\s+/, '') : `# ${o.title}\n\n${body.replace(/^\s+/, '')}`
-  if (o.reader === 'boss' && o.bossLine) {
-    // 老板版：标题下面只留程序写的一行（几份卷子、哪几个学年、仅作方向参考），模型自己写的「说明」去掉
-    const lines = text.split('\n')
-    let i = 1
-    while (i < lines.length && lines[i].trim() === '') i++
-    let j = i
-    while (j < lines.length && /^>/.test(lines[j].trim())) j++
-    text = [...lines.slice(0, i), `> ${o.bossLine}`, '', ...lines.slice(j)].join('\n').replace(/\n{3,}/g, '\n\n')
-  } else if (o.reader !== 'parent') {
+  if (o.reader !== 'parent') {
     const ens = ensureSampleWarning(text, o.sampleWarning)
     text = ens.text
   }
-  // 老板版不逐句挂「未核实」：清单（unverified）照常保留给核对框，正文只在「三句话结论」后面统一放一行
-  const marked = o.reader === 'boss' ? { text, missed: [] as typeof remaining } : markFindings(text, remaining)
+  const marked = markFindings(text, remaining)
   text = marked.text
-  if (o.reader === 'boss' && remaining.length) text = setBossReviewLine(text, remaining.length)
   const unverified: UnverifiedItem[] = remaining.map(f => ({ sentence: f.sentence, kind: f.kind, reason: f.reason }))
   // 「有 N 句……没能对上」不再写进 warnings：界面已经有一条按 unverified 清单实时计数的提示，两处都写就成了同一条黄条出现两次；
   // 只有「标记没能落到正文里」这种清单里看不出来的情况才单独说一句
@@ -137,8 +111,7 @@ export function dropReportSentence(markdown: string, unverified: UnverifiedItem[
   const next = removeSentence(markdown, sentence)
   if (next === markdown) return null
   const left = unverified.filter(u => u.sentence !== sentence)
-  // 老板版：「还有 N 处没核对」那一行跟着清单的数量走（清单空了就去掉）
-  return { markdown: hasBossReviewLine(next) ? setBossReviewLine(next, left.length) : next, unverified: left }
+  return { markdown: next, unverified: left }
 }
 
 const VERIFY_WARNING_RE = /句讲(?:英语|语文|数学)规则的话在审核过的题目解释里找不到依据，已标「未核实」/

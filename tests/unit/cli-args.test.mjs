@@ -23,7 +23,7 @@ assert.deepEqual(cliArgvOf(['/x/卷知', '--use-mock-keychain', 'cli', 'status']
   assert.equal(parseArgs(['stats', 'overview']).command, 'stats overview')
   assert.equal(parseArgs(['stats', 'hot', '--level', '3', '--grade', '5']).flags.level, '3')
   assert.equal(parseArgs(['stats', 'compare', '--target', '2025', '--base', 'before']).command, 'stats compare')
-  assert.equal(parseArgs(['report', 'generate', '--reader', 'boss']).command, 'report generate')
+  assert.equal(parseArgs(['report', 'generate', '--reader', 'teacher']).command, 'report generate')
   assert.equal(parseArgs(['report', 'list']).command, 'report list')
   assert.equal(parseArgs(['report', 'show', 'x']).command, 'report show')
   const e = parseArgs(['report', 'export', 'id1', '--format', 'docx', '--out', 'r.docx'])

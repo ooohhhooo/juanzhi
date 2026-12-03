@@ -11,7 +11,7 @@ const { SPEC, seed } = require('./fixtures-m3.cjs')
 const { DatabaseSync } = require('node:sqlite')
 const JSZip = require('jszip')
 const { execFileSync } = require('node:child_process')
-const { check, sleep, waitFor, withDb, fs, path, work, SECRET, pageImg, ctx, T, txt, goto, setFilter, api, cfgFor, saveCfg, startMock, open, shots, stubSave, pdfInfo, L, root } = M
+const { check, sleep, waitFor, withDb, fs, path, work, SECRET, pageImg, ctx, T, txt, menuPick, menuDisabled, goto, setFilter, api, cfgFor, saveCfg, startMock, open, shots, stubSave, pdfInfo, L, root } = M
 
 const writeDb = (ud, fn) => { const d = new DatabaseSync(path.join(ud, 'workbench-data', 'db.sqlite')); d.exec('PRAGMA busy_timeout=5000'); d.exec('PRAGMA foreign_keys=ON'); try { return fn(d) } finally { d.close() } }
 const reports = () => withDb(ctx.ud, d => d.prepare('SELECT * FROM reports ORDER BY created_at, rowid').all())
@@ -197,20 +197,20 @@ async function main() {
   // ───────────────────────── 5. 复制到微信 / 导出 Word、PDF、Markdown ─────────────────────────
   {
     await ctx.app.evaluate(({ clipboard }) => clipboard.writeText('旧的剪贴板内容'))
-    await T('report-copy-wechat').click()
+    await menuPick('report-export-menu', 'report-copy-wechat')
     await waitFor(async () => (await ctx.app.evaluate(({ clipboard }) => clipboard.readText())) !== '旧的剪贴板内容', 8000)
     const wx = await ctx.app.evaluate(({ clipboard }) => clipboard.readText())
     check('复制到微信', '卡片转成纯文本：「【口诀大招】…」「【答题卡】姓名：______ 日期：______ 1. … ○A ○B」；没有 Markdown 记号，答题卡部分不含答案', /【口诀大招】/.test(wx) && /【答题卡】姓名：______/.test(wx) && /○A\. .*○B\./.test(wx) && !/:::|\*\*|\{choice/.test(wx), wx.slice(0, 160))
     const docx = path.join(work, 'teacher.docx'), pdf = path.join(work, 'teacher.pdf'), md = path.join(work, 'teacher.md')
-    await stubSave(docx); await T('report-export-docx').click(); await T('report-export-result').waitFor({ timeout: 30000 })
+    await stubSave(docx); await menuPick('report-export-menu', 'report-export-docx'); await T('report-export-result').waitFor({ timeout: 30000 })
     const z = await JSZip.loadAsync(fs.readFileSync(docx))
     const xml = await z.file('word/document.xml').async('string')
     check('Word', 'Word 导出：口诀卡（淡琥珀横幅、深琥珀边框、斜体例句）+ 答题卡（徽标列深色底、虚线作答区、选择题 ○A○B○C○D、空白姓名 / 日期），和界面同一套颜色', xml.includes('w:fill="FFF1CC"') && xml.includes('w:fill="1C1B2E"') && xml.includes('w:val="dashed"') && xml.includes('<w:i/>') && /○ A\./.test(xml) && /姓名 ______/.test(xml) && (xml.match(/<w:tbl>/g) ?? []).length === tricks + 1)
-    await stubSave(pdf); await T('report-export-pdf').click(); await waitFor(async () => fs.existsSync(pdf) && fs.statSync(pdf).size > 5000, 30000)
+    await stubSave(pdf); await menuPick('report-export-menu', 'report-export-pdf'); await waitFor(async () => fs.existsSync(pdf) && fs.statSync(pdf).size > 5000, 30000)
     const pi = await pdfInfo(pdf)
     pi.text = pi.text.normalize('NFKC')   // PDF 里的中文有时是康熙部首（⼝⼤⽼），规范化后再比
     check('PDF', 'PDF 导出：含「口诀大招」「答题卡」「易错题集」「参考答案与讲解」，姓名 / 日期横线', /口诀大招/.test(pi.text) && /答题卡/.test(pi.text) && /易错题集/.test(pi.text) && /参考答案与讲解/.test(pi.text) && /姓名/.test(pi.text), `${pi.pages} 页`)
-    await stubSave(md); await T('report-export-md').click(); await waitFor(async () => fs.existsSync(md), 20000)
+    await stubSave(md); await menuPick('report-export-menu', 'report-export-md'); await waitFor(async () => fs.existsSync(md), 20000)
     const mdt = fs.readFileSync(md, 'utf8')
     check('Markdown', 'Markdown 导出：卡片保持容器块语法（::: trick / ::: answercard），其他工具读到也是普通文字', /^::: trick 口诀大招/m.test(mdt) && /^::: answercard 答题卡 \| 同类变形题/m.test(mdt) && /\{choice: /.test(mdt))
     // Word 样张用 macOS Quick Look 渲染一次（只是另一个渲染器的参考，不等于真 Word / WPS）
@@ -273,7 +273,7 @@ async function main() {
   await waitFor(async () => (await page.locator('[data-testid=card-answer-item]').count()) === 2, 8000)
   check('答题卡门槛', '争议题勾了「我核对过」就是“仍然使用”：进答题卡，教师用的讲解里留下“第二次解答与出题答案不一致，老师确认后仍使用”', /第二次解答与出题答案不一致，老师确认后仍使用/.test(lastReport().markdown) && (await page.locator('[data-testid=card-answer-item]').count()) === 2)
   // 已核对的报告不能再单独重试
-  await T('report-confirm').click()
+  await menuPick('report-more-menu', 'report-confirm')
   await T('confirm-dialog').waitFor()
   for (const cb of await T('confirm-dialog').locator('[data-testid=verify-ok]').all()) await cb.click()
   await T('confirm-ok').click()

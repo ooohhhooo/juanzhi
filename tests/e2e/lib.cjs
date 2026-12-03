@@ -141,7 +141,7 @@ function buildRealV4Db(dbPath) {
 /** 直接从 docs/prompts 取提示词正文（不经过资源文件），用来证明应用发出的就是文档里的那份：先读 v2，再读 v3-老师版升级（后者覆盖：老师版 p3_teacher 以 v3 为准） */
 function docsPrompt(id, part) {
   const DOCS = [
-    ['docs/prompts/v2-分读者与事实核对.md', { 三: 'p1_text', 四: 'p1_vision', 五: 'p2_yoy', 六: 'p3_report', 七: 'p3_boss', 八: 'p3_parent', 九: 'p3_teacher', 十: 'p2_kp' }],
+    ['docs/prompts/v2-分读者与事实核对.md', { 三: 'p1_text', 四: 'p1_vision', 五: 'p2_yoy', 六: 'p3_report', 八: 'p3_parent', 九: 'p3_teacher', 十: 'p2_kp' }],
     ['docs/prompts/v3-老师版升级.md', { 一: 'p3_teacher', 二: 'p3_tricks', 三: 'p4_variant_gen', 四: 'p4_variant_check' }]
   ]
   let found = null

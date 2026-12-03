@@ -15,7 +15,7 @@ const { SPEC, seed } = require('./fixtures-m3.cjs')
 const { DatabaseSync } = require('node:sqlite')
 const { spawn } = require('node:child_process')
 const JSZip = require('jszip')
-const { reviewJob, check, sleep, waitFor, withDb, fs, path, work, SECRET, pageImg, ctx, T, txt, goto, setFilter, cfgFor, saveCfg, startMock, open, closeApp, stubSave, stubOpen, shots, root, L } = M
+const { reviewJob, check, sleep, waitFor, withDb, fs, path, work, SECRET, pageImg, ctx, T, txt, menuPick, menuDisabled, goto, setFilter, cfgFor, saveCfg, startMock, open, closeApp, stubSave, stubOpen, shots, root, L } = M
 
 const writeDb = (ud, fn) => { const d = new DatabaseSync(path.join(ud, 'workbench-data', 'db.sqlite')); d.exec('PRAGMA busy_timeout=5000'); d.exec('PRAGMA foreign_keys=ON'); try { return fn(d) } finally { d.close() } }
 const q = (sql, ...p) => withDb(ctx.ud, d => d.prepare(sql).all(...p))
@@ -323,10 +323,9 @@ async function main() {
       return { ok: !!done, row, parts: partsOf(row.id) }
     }
 
-    // 老板版：不支持课程对照
+    // 读者里没有老板版；每种读者都能勾“加入课程对照”
     await setFilter({ grade: '4' }, '#/report'); await T('report-page').waitFor()
-    await pickReader('boss')
-    check('报告课程', '老板版：“加入课程对照”不可勾，并写明老板版不加', (await T('report-course-check').isDisabled()) && (await T('report-course-boss-hint').count()) === 1)
+    check('报告课程', '读者只有家长版 / 老师版 / 完整数据版，没有老板版；“加入课程对照”可勾', (await T('reader-boss').count()) === 0 && (await T('reader-teacher').count()) === 1 && !(await T('report-course-check').isDisabled()))
 
     // 老师版
     mock.resetStats()
@@ -337,17 +336,17 @@ async function main() {
     check('报告课程', '老师版：新小节“课程对照与选课建议”（课程列表由程序拼）+ 子节“可发给家长的话”，课程段状态 ok', t.parts.course_teacher?.status === 'ok' && /## 课程对照与选课建议/.test(tMd) && /### 可发给家长的话/.test(tMd) && /示例体系 A · /.test(tMd) && !/\[课#/.test(tMd), JSON.stringify(t.parts.course_teacher))
     check('报告课程', '老师版：话术只调用一次 p5_course_advice，不调用家长一句话；课程小节在“学习进步建议”之前', mock.courseRequests.filter(r => r.courseKind === 'advice').length === 1 && mock.courseRequests.filter(r => r.courseKind === 'hint').length === 0 && tMd.indexOf('课程对照与选课建议') < tMd.indexOf('学习进步建议'))
     check('报告课程', '老师版：话术里没有价格 / 优惠 / 保证提分', !FORBID.test(tMd.slice(tMd.indexOf('### 可发给家长的话'))))
-    await T('report-copy-advice').waitFor({ timeout: 10000 })
-    check('报告课程', '“复制给家长”在没点“我已核对”前是灰的', await T('report-copy-advice').isDisabled())
+    await T('report-more-menu').waitFor({ timeout: 10000 })
+    check('报告课程', '“复制给家长”在没点“我已核对”前是灰的', await menuDisabled('report-more-menu', 'report-copy-advice'))
     await ctx.app.evaluate(({ clipboard }) => clipboard.writeText('旧内容'))
     const tryCopy = await page.evaluate(async id => { try { await window.api.report.copyCourseAdvice(id); return 'ok' } catch (e) { return String(e.message) } }, t.row.id)
     check('报告课程', '主进程也拦着：没核对时直接调用复制接口被拒绝，剪贴板没变', /我已核对/.test(tryCopy) && (await clipboard()) === '旧内容', tryCopy)
     await T('report-body').scrollIntoViewIfNeeded().catch(() => {})
     await shot10c('teacher-light')
-    await T('report-confirm').click(); await T('confirm-dialog').waitFor()
+    await menuPick('report-more-menu', 'report-confirm'); await T('confirm-dialog').waitFor()
     await T('confirm-ok').click()
-    await waitFor(async () => !(await T('report-copy-advice').isDisabled()), 10000)
-    await T('report-copy-advice').click()
+    await waitFor(async () => !(await menuDisabled('report-more-menu', 'report-copy-advice')), 10000)
+    await menuPick('report-more-menu', 'report-copy-advice')
     await waitFor(async () => (await clipboard()) !== '旧内容', 8000)
     const clipT = await clipboard()
     check('报告课程', '点“我已核对”后才能复制；复制的是那一段话（没有“未核实”标记和 AI 草稿提示）', clipT.length >= 100 && !/〔|AI 草稿/.test(clipT) && /示例体系 A/.test(clipT), clipT.slice(0, 80))

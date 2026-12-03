@@ -33,7 +33,6 @@ const MODE_HINT: Record<AgentMode, string> = { direct: '简单问题，最多几
 const PAPER_STATUS: Record<string, string> = { reviewing: '待审核', done: '已确认', failed: '失败', parsing: '解析中', extracting: '提取中', queued: '排队中', imported: '已导入' }
 const READERS: Array<{ value: string; label: string; hint: string }> = [
   { value: 'teacher', label: '老师版', hint: '题型、知识点、讲评建议' },
-  { value: 'boss', label: '老板版', hint: '一页纸结论' },
   { value: 'parent', label: '家长版', hint: '通俗易懂（生成的是草稿，发出前要人工核对）' },
   { value: 'full', label: '完整数据', hint: '全部统计' }
 ]

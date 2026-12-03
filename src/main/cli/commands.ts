@@ -258,8 +258,7 @@ function courseIdsFromFlags(flags: Record<string, string | true>, subject: Subje
 async function reportGenerate(ctx: CliCtx) {
   const reader = readerFromFlags(ctx.args.flags)
   requireAi()
-  let courseIds = courseIdsFromFlags(ctx.args.flags, subjectOf(ctx))
-  if (courseIds.length && reader === 'boss') { ctx.log('老板版不加课程对照，已忽略 --with-course'); courseIds = [] }
+  const courseIds = courseIdsFromFlags(ctx.args.flags, subjectOf(ctx))
   const filter = statsFilterFromFlags(ctx.args.flags, subjectOf(ctx))
   const requestId = crypto.randomUUID()
   let chars = 0, lastLog = 0

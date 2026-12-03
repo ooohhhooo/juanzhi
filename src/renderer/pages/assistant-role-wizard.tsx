@@ -19,7 +19,7 @@ export const prefillOf = (t: RoleTemplate, scene: Scene): RolePrefill => ({
 })
 
 const TASKS = ['看数据', '做汇报', '跟进学员', '和家长沟通', '排课', '做课件', '带新人']
-const REPORT_TO = ['老板', '主管', '家长', '同事', '不用汇报']
+const REPORT_TO = ['主管', '家长', '同事', '不用汇报']
 const STYLES = ['简洁直接', '详细解释', '温和鼓励', '专业严谨']
 
 const TplIcon = ({ name }: { name: string }) => {

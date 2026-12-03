@@ -37,7 +37,7 @@ const t = createSpendTracker()
 const a = t.begin(); const b = t.begin()
 assert.equal(t.end(a), false); assert.equal(t.end(b), false)
 const c = t.begin(); assert.equal(t.end(c), true)
-assert.equal(kindLabel('course-match'), '课程匹配'); assert.equal(kindLabel('zzz'), 'zzz')
+assert.equal(kindLabel('course-match'), '课程匹配'); assert.equal(kindLabel('p3_boss'), '报告（旧版，已停用）'); assert.equal(kindLabel('zzz'), '其他（旧功能）')
 
 // ── 多模型价格 ──
 const cfg = { model: 'main', parse_model: 'parser', vision_model: 'vis' }

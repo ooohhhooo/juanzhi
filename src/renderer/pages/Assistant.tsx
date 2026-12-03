@@ -452,7 +452,6 @@ export default function Assistant() {
     void send(text, converted.seqOf[id])
   }
   const roleName = (id: string) => roles.find(r => r.id === id)?.name ?? id
-  const meterTokens = tokens >= 10000 ? `${(tokens / 10000).toFixed(1)} 万` : tokens.toLocaleString()
   const limitMoney = progress && progress.money != null && tokens > 0 ? (progress.money / tokens) * progress.limitTokens : null
   const fmtMoney = (m: number) => `¥${m >= 1 ? m.toFixed(2) : m.toFixed(3)}`
   const sessionTitle = (active && sessions.find(x => x.id === active)?.title) || (empty ? '新对话' : '这次对话')
@@ -504,8 +503,7 @@ export default function Assistant() {
           </div>
           <span className="ewb-as-grow" />
           <div className="ewb-as-meter" data-testid="assistant-meter">
-            {progress && <span data-testid="assistant-rounds">第 {progress.rounds} 轮</span>}
-            {(running || tokens > 0) && <span data-testid="assistant-tokens">{meterTokens} token{progress?.money != null ? ` · 约 ${fmtMoney(progress.money)}` : ''}{running && limitMoney != null ? ` / 上限约 ${fmtMoney(limitMoney)}` : ''}</span>}
+            {running && progress?.money != null && <span data-testid="assistant-cost">已用约 {fmtMoney(progress.money)}{limitMoney != null ? ` / 上限约 ${fmtMoney(limitMoney)}` : ''}</span>}
             {running && <button type="button" className="ewb-as-stop" data-testid="assistant-stop" onClick={stop}><Square size={11} strokeWidth={2} />停止</button>}
           </div>
         </div>
@@ -536,7 +534,7 @@ export default function Assistant() {
               )}
               {!notReady && noTools && (
                 <UsageNote kind="caution" title="当前模型不能用于助手" data-testid="assistant-notools" actions={<><Btn tone="secondary" size="small" onClick={() => nav('/settings')}>去换模型</Btn><Btn tone="quiet" size="small" loading={checking} data-testid="assistant-recheck" onClick={recheck}>换好了，重新检测</Btn></>}>
-                  助手需要模型支持「工具调用」功能，当前的模型（{status?.model}）不支持。建议到「设置 → AI 服务」换一个支持的模型（一般新一些的对话模型都支持）。
+                  助手需要模型支持「工具调用」功能，当前选的 AI 不支持。建议到「设置 → AI 服务」换一个支持的模型（一般新一些的对话模型都支持）。
                 </UsageNote>
               )}
               {showStale && (

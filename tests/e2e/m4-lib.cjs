@@ -17,6 +17,22 @@ const clean = e => String(e && e.message ? e.message : e).replace(/^Error invoki
 const T = id => ctx.page.locator(`[data-testid="${id}"]`)
 const txt = async id => (await T(id).first().innerText()).replace(/\s+/g, ' ').trim()
 const stat = async id => (await ctx.page.locator(`[data-testid="${id}"]`).first().innerText()).trim()
+/** 报告页的「导出」「更多」是下拉菜单：菜单项在浮层里，没点开看不见。点开菜单，再点里面的项 */
+const menuPick = async (trigger, item) => {
+  if (!(await T(item).isVisible().catch(() => false))) await T(trigger).click()
+  await T(item).waitFor({ state: 'visible', timeout: 8000 })
+  await T(item).click()
+  await new Promise(r => setTimeout(r, 300))
+}
+/** 菜单项（或同名的主按钮）是不是灰的：在菜单里就打开菜单看一眼再关上 */
+const menuDisabled = async (trigger, item) => {
+  const direct = await T(item).isVisible().catch(() => false)
+  if (!direct) await T(trigger).click()
+  await T(item).waitFor({ state: 'visible', timeout: 8000 })
+  const off = await T(item).evaluate(el => { const li = el.closest('li'); return li ? li.classList.contains('ant-dropdown-menu-item-disabled') : !!el.closest('button')?.disabled })
+  if (!direct) { await ctx.page.keyboard.press('Escape'); await new Promise(r => setTimeout(r, 300)) }
+  return off
+}
 const goto = async hash => { await ctx.page.evaluate(h => { location.hash = h }, hash) }
 const shot = async name => ctx.page.screenshot({ path: path.join(shots, `m4-${name}.png`) })
 const waitStat = (id, want, ms = 15000) => waitFor(async () => (await T(id).count()) > 0 && (await stat(id)) === String(want), ms)
@@ -70,7 +86,7 @@ async function reviewJob(timeout = 90000) {
 }
 
 module.exports = {
-  reviewJob, L, startMock, check, sleep, waitFor, withDb, docsPrompt, root, fs, path, os, work, shots, SECRET, pageImg, ctx, clean, T, txt, stat, goto, shot, waitStat, waitText, dataDirOf,
+  reviewJob, L, startMock, check, sleep, waitFor, withDb, docsPrompt, root, fs, path, os, work, shots, SECRET, pageImg, ctx, clean, T, txt, stat, menuPick, menuDisabled, goto, shot, waitStat, waitText, dataDirOf,
   cfgFor, saveCfg, setFilter, api, stubSave, stubOpen, open, closeApp, pdfInfo, isPng, execFileSync, pathToFileURL,
   readDb: (dir) => { const { DatabaseSync } = require('node:sqlite'); return new DatabaseSync(path.join(dir, 'db.sqlite'), { readOnly: true }) }
 }

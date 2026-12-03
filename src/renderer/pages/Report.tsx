@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { subjectName, type SubjectId } from '../../shared/subject'
 import { useSubject } from '../subject/SubjectContext'
-import { App, Checkbox, Collapse, Modal, Popconfirm, Select, Tooltip } from 'antd'
-import { ClipboardList, Copy, FileText, FileType2, ImageDown, ImagePlus, Mail, MessageSquare, RotateCw, Sparkles, ShieldCheck, Trash2, X } from 'lucide-react'
+import { App, Checkbox, Collapse, Dropdown, Modal, Popconfirm, Select, Tooltip } from 'antd'
+import { CheckCheck, ChevronDown, ClipboardList, Copy, Ellipsis, FileText, FileType2, ImageDown, ImagePlus, Mail, MessageSquare, RotateCw, Sparkles, ShieldCheck, Trash2, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { keepSameSubject } from '../subject/placeholder'
 import { useNavigate } from 'react-router-dom'
@@ -57,11 +57,16 @@ function checklistText(d: ReportDetail, subject: SubjectId): string {
 }
 
 const clean = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-const REASON: Record<string, string> = { data: '统计数据（试卷、题目、知识点）有变化', prompt: 'AI 的写作要求有更新', model: '换了 AI 模型' }
+const REASON: Record<string, string> = { data: '统计数据（试卷、题目、知识点）有变化', prompt: 'AI 的写作要求有更新', model: 'AI 设置有改动' }
+/** 「2026-11-13 11:20:35」→「11月13日 11:20」：界面上的时间只写到分钟，不带年份和秒 */
+const when = (t: string | null | undefined): string => {
+  const m = /^\d{4}-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(t ?? '')
+  return m ? `${Number(m[1])}月${Number(m[2])}日 ${m[3]}:${m[4]}` : (t ?? '')
+}
 type ExportInfo = { fmt: 'md' | 'pdf' | 'docx'; path: string; dir?: string | null; images?: number; missingImages?: number; bytes?: number }
 const FMT_NAME = { md: 'Markdown', pdf: 'PDF', docx: 'Word' } as const
-/** 每种读者一种拇指索引色（颜色旁边永远有字）：老板 = 写作陶土、家长 = 词汇绿、老师 = 交际青、完整数据 = 语法蓝 */
-const READER_CAT: Record<ReportReader, string> = { boss: 'writing', parent: 'vocab', teacher: 'communication', full: 'grammar' }
+/** 每种读者一种拇指索引色（颜色旁边永远有字）：家长 = 词汇绿、老师 = 交际青、完整数据 = 语法蓝 */
+const READER_CAT: Record<ReportReader, string> = { parent: 'vocab', teacher: 'communication', full: 'grammar' }
 const ReaderChip = ({ reader, label, testid }: { reader: ReportReader; label: string; testid?: string }) => <span className={`ewb-rep-reader ewb-cat-${READER_CAT[reader]}`} data-testid={testid}><i aria-hidden />{label}</span>
 
 /** 等待 AI：状态条（结构同 design/ThinkingBar，文案按「思考 / 写 / 自动重试」三种情况由 waitingText 给出） */
@@ -108,7 +113,7 @@ function JobRow({ job, current, onPick, onRetry }: { job: ReportEntry; current: 
 }
 
 /**
- * AI 报告（P3）：先选读者（老板版 / 家长版 / 老师版 / 完整数据版）再生成；历史列表 + 流式输出 + 导出 Word / PDF / Markdown。
+ * AI 报告（P3）：先选读者（家长版 / 老师版 / 完整数据版）再生成；历史列表 + 流式输出 + 导出 Word / PDF / Markdown。
  * 家长版必须老师点「我已核对」后才能导出或「复制到微信」。数据或提示词变了只标「已过期」，绝不自动重新生成（要花钱）。
  * AI 生成的内容统一带「AI 草稿 · 请老师核对」（老师核对后换成「已由老师核对」）。
  */
@@ -128,14 +133,13 @@ export default function Report() {
   watchRef.current = entry?.requestId ?? null
   const [role] = useRoleGuideRole()
   const [reader, setReader] = useState<ReportReader>('full')
-  // 加入课程对照（M9 §1.9）：只在有已启用、已整理好的课程大纲时可选；老板版不支持
+  // 加入课程对照（M9 §1.9）：只在有已启用、已整理好的课程大纲时可选
   const [withCourse, setWithCourse] = useState(false)
   const [courseIds, setCourseIds] = useState<string[]>([])
   const [parentHint, setParentHint] = useState(true)
   const { data: outlines = [] } = useQuery({ queryKey: ['course', 'list', subject], queryFn: () => window.api.course.list(subject) })
   const usable = (outlines as any[]).filter(o => o.kind === 'course' && o.status === 'active' && o.active)
-  const courseSupported = reader !== 'boss'
-  const courseOn = withCourse && courseSupported && usable.length > 0
+  const courseOn = withCourse && usable.length > 0
   const pickedIds = courseIds.filter(id => usable.some(o => o.id === id))
   const courseOptions: ReportOptions | undefined = courseOn && pickedIds.length ? { course: { outlineIds: pickedIds }, ...(reader === 'parent' && parentHint ? { parentHint: true } : {}) } : undefined
   const [selected, setSelected] = useState<string | null>(null)
@@ -284,7 +288,7 @@ export default function Report() {
   useEffect(() => { setOkSentences(new Set()); setConfirmOpen(false) }, [current])
   const confirm = () => { if (detail) setConfirmOpen(true) }
   const conflictCount = detail?.unverified.filter(u => u.kind === 'conflict').length ?? 0
-  // 家长版：每一句「未核实」的话，要么勾上「已确认无误」，要么从报告里删掉，之后才能点「我已核对」（老师版、老板版维持原规则：只有矛盾句必须先删）
+  // 家长版：每一句「未核实」的话，要么勾上「已确认无误」，要么从报告里删掉，之后才能点「我已核对」（老师版维持原规则：只有矛盾句必须先删）
   const pendingCount = detail?.reader === 'parent' ? detail.unverified.filter(u => u.kind === 'unverified' && !okSentences.has(u.sentence)).length : 0
   const removeSentence = async (sentence: string) => {
     if (!detail) return
@@ -316,6 +320,27 @@ export default function Report() {
     try { await window.api.report.delete(id); if (selected === id) setSelected(null); qc.invalidateQueries({ queryKey: ['reports'] }) } catch (e) { message.error(clean(e)) }
   }
 
+  // 变形题：还没核对的题；「逐题核对」滚到第一道，「全部标为已核对」一次勾完
+  const pendingVariants = detail?.variants.filter(v => v.status !== 'dropped' && !v.teacherOk) ?? []
+  const [tickingAll, setTickingAll] = useState(false)
+  const scrollToFirstPending = () => {
+    const first = pendingVariants[0]
+    if (!first) return
+    const el = document.querySelector(`[data-testid="variant-${first.seq}"]`)
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.reducedMotion === 'true'
+    el?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' })
+  }
+  const tickAll = async () => {
+    if (!detail) return
+    setTickingAll(true)
+    try {
+      let latest: any = null
+      for (const v of pendingVariants) latest = await window.api.report.variantTick(detail.id, v.id, true)
+      if (latest) qc.setQueryData(['reports', 'detail', detail.id], latest)
+      message.success(`已把 ${pendingVariants.length} 道题标为已核对`)
+    } catch (e) { message.error(clean(e)) }
+    finally { setTickingAll(false); qc.invalidateQueries({ queryKey: ['reports'] }) }
+  }
   const refs = (entry?.refs?.length ? entry.refs : detail?.refs) ?? []
   const retryActions = (e: NonNullable<typeof entry>) => (
     <>
@@ -341,9 +366,8 @@ export default function Report() {
         <div className="ewb-rep-course" data-testid="report-course-opt">
           {usable.length > 0 ? (
             <>
-              <Checkbox checked={withCourse && courseSupported} disabled={!courseSupported} data-testid="report-course-check"
+              <Checkbox checked={withCourse} data-testid="report-course-check"
                 onChange={e => { setWithCourse(e.target.checked); if (e.target.checked && pickedIds.length === 0) setCourseIds(defaultCoursePick(usable, readLast())) }}>加入课程对照</Checkbox>
-              {!courseSupported && <span className="ewb-rep-muted" data-testid="report-course-boss-hint">老板版不加课程对照</span>}
               {courseOn && (
                 <div className="ewb-rep-course__list" data-testid="report-course-list">
                   {needsSearchSelect(usable) && (
@@ -372,7 +396,7 @@ export default function Report() {
         <div className="ewb-rep-genrow">
           <span>按当前筛选生成（{sName}）：<b data-testid="report-scope">{filterLabel(filter)}{filter.sample ? ' · 示例数据' : ''}</b>
             {preview && <span className="ewb-rep-counts" data-testid="report-counts">共 {preview.papers} 份卷子、{preview.questions} 道题</span>}</span>
-          {!preview?.blocked && <Btn tone="primary" icon={Sparkles} data-testid="report-generate" disabled={!preview || !ready} onClick={() => submit(preview!.filterDesc, reader, courseOptions)}>生成{READER_LABEL[reader]}</Btn>}
+          {!preview?.blocked && <Btn tone={detail ? 'secondary' : 'primary'} icon={Sparkles} data-testid="report-generate" disabled={!preview || !ready} onClick={() => submit(preview!.filterDesc, reader, courseOptions)}>生成{READER_LABEL[reader]}</Btn>}
         </div>
         <Collapse ghost size="small" className="ewb-rep-how" data-testid="report-how" items={[{ key: 'how', forceRender: true, label: <span className="ewb-rep-collapse-label">怎么算的？要花钱吗？（点开看）</span>, children: <div className="ewb-rep-stack"><NotCounted /><p className="ewb-rep-note">所有数字、知识点、例题都由程序先算好再交给 AI，AI 只负责把它写成人话，不自己数数；难易程度和“容易错”是 AI 估计，不是学生成绩。每生成一次会调用一次 AI（要花一点钱），生成的报告都会留在下面的历史里。</p></div> }]} />
         {running || queued ? (
@@ -407,7 +431,7 @@ export default function Report() {
       {!entry && preview?.draft && (
         <Collapse ghost size="small" style={{ marginBottom: 'var(--ewb-sp-3)' }} data-testid="report-draft-box" items={[{
           key: 'draft',
-          label: <span className="ewb-rep-collapse-label">上次生成{READER_LABEL[reader]}时 AI 没写完，留下了一份未完成草稿（{preview.draft.createdAt}）：点开查看。它不算有效结果，也不能导出。</span>,
+          label: <span className="ewb-rep-collapse-label">上次生成{READER_LABEL[reader]}时 AI 没写完，留下了一份未完成草稿（{when(preview.draft.createdAt)}）：点开查看。它不算有效结果，也不能导出。</span>,
           children: <div>
             <div className="ewb-rep-err-ink" style={{ fontSize: 'var(--ewb-fs-sm)', marginBottom: 4 }} data-testid="report-draft-message">{preview.draft.message}</div>
             <div data-testid="report-draft-text" className="ewb-rep-partial"><MarkdownView markdown={preview.draft.markdown} refs={preview.draft.refs} onView={setView} /></div>
@@ -447,7 +471,7 @@ export default function Report() {
                     role="button" tabIndex={0} onClick={() => setSelected(r.id)} onKeyDown={e => { if (e.key === 'Enter') setSelected(r.id) }}>
                     <div className="ewb-rep-item__title">{r.title}</div>
                     <div className="ewb-rep-item__daterow">
-                      <span className="ewb-rep-item__date">{r.createdAt}</span>
+                      <span className="ewb-rep-item__date">{when(r.createdAt)}</span>
                       <Popconfirm title="删除这份报告？" okText="删除" cancelText="取消" onConfirm={() => remove(r.id)}>
                         <Btn tone="quiet" size="small" icon={Trash2} data-testid={`report-delete-${r.id}`} onClick={e => e.stopPropagation()}>删除</Btn>
                       </Popconfirm>
@@ -468,28 +492,42 @@ export default function Report() {
 
         <div data-testid="report-detail" style={{ minWidth: 0 }}>
           {!current ? <EmptyState inline title="选择左边的报告，或生成一份新的" /> : !detail ? <div className="ewb-rep-spinwrap"><SkeletonBar height={20} /><SkeletonBar width="80%" height={16} /><SkeletonBar width="60%" height={16} /></div> : (
-            <Panel title={<span data-testid="report-title">{detail.readerLabel} · {detail.createdAt}</span>}>
-              <div className="ewb-rep-actions">
-                {!detail.confirmedAt && role === 'ops' && <Btn tone="secondary" icon={ClipboardList} data-testid="report-hand-over" onClick={handOver}>交给老师核对</Btn>}
-                {detail.courseAdvice && (
-                  <Tooltip title={detail.confirmedAt ? (detail.status === 'stale' ? '这份报告已过期，请重新生成并核对后再复制' : '复制“可发给家长的话”这一段') : '先读一遍，没问题再点“我已核对”，之后才能复制给家长'}>
-                    <Btn tone="secondary" icon={Copy} data-testid="report-copy-advice" disabled={!detail.confirmedAt || detail.status === 'stale'} onClick={copyAdvice}>复制给家长</Btn>
-                  </Tooltip>
-                )}
-                <Btn tone="secondary" icon={MessageSquare} data-testid="report-ask-assistant" onClick={() => nav(`/assistant?report=${encodeURIComponent(detail.id)}`)}>问助手</Btn>
-                {!detail.confirmedAt && <Btn tone="secondary" icon={ShieldCheck} data-testid="report-confirm" disabled={!!detail.blockReason && conflictCount === 0} onClick={confirm}>我已核对</Btn>}
-                <Tooltip title={blockedExport ? (detail?.blockReason ?? '家长版要先由老师点「我已核对」，才能复制') : '复制成纯文本（带换行和序号），可以直接粘贴到微信'}>
-                  <Btn tone="secondary" icon={Copy} data-testid="report-copy-wechat" disabled={blockedExport} loading={exporting === 'wechat'} onClick={copyWechat}>复制到微信</Btn>
-                </Tooltip>
-                <Tooltip title={blockedExport ? blockTip : ''}>
-                  <Btn tone="secondary" icon={FileType2} data-testid="report-export-docx" disabled={blockedExport} loading={exporting === 'docx'} onClick={() => doExport('docx')}>导出 Word</Btn>
-                </Tooltip>
-                <Tooltip title={blockedExport ? blockTip : ''}>
-                  <Btn tone="secondary" icon={FileText} data-testid="report-export-pdf" disabled={blockedExport} loading={exporting === 'pdf'} onClick={() => doExport('pdf')}>导出 PDF</Btn>
-                </Tooltip>
-                <Tooltip title={blockedExport ? blockTip : ''}>
-                  <Btn tone="secondary" icon={FileText} data-testid="report-export-md" disabled={blockedExport} loading={exporting === 'md'} onClick={() => doExport('md')}>导出 Markdown</Btn>
-                </Tooltip>
+            <Panel title={<span data-testid="report-title">{detail.readerLabel} · {when(detail.createdAt)}</span>}>
+              <div className="ewb-rep-actions" data-testid="report-actions">
+                {pendingVariants.length > 0
+                  ? <Btn tone="primary" icon={ClipboardList} data-testid="report-verify" data-kind="verify" onClick={scrollToFirstPending}>逐题核对</Btn>
+                  : detail.needsConfirm
+                    ? <Btn tone="primary" icon={ShieldCheck} data-testid="report-confirm" data-kind="confirm" disabled={!!detail.blockReason && conflictCount === 0} onClick={confirm}>我已核对</Btn>
+                    : <Tooltip title={blockedExport ? (detail?.blockReason ?? '家长版要先由老师点「我已核对」，才能复制') : '复制成纯文本（带换行和序号），可以直接粘贴到微信'}>
+                      <Btn tone="primary" icon={Copy} data-testid="report-copy-wechat" data-kind="wechat" disabled={blockedExport} loading={exporting === 'wechat'} onClick={copyWechat}>复制到微信</Btn>
+                    </Tooltip>}
+                <Dropdown trigger={['click']} menu={{
+                  items: [
+                    { key: 'docx', disabled: blockedExport, label: <span data-testid="report-export-docx" title={blockedExport ? blockTip : ''}>导出 Word</span>, icon: <FileType2 size={14} /> },
+                    { key: 'pdf', disabled: blockedExport, label: <span data-testid="report-export-pdf" title={blockedExport ? blockTip : ''}>导出 PDF</span>, icon: <FileText size={14} /> },
+                    { key: 'md', disabled: blockedExport, label: <span data-testid="report-export-md" title={blockedExport ? blockTip : ''}>导出 Markdown</span>, icon: <FileText size={14} /> },
+                    ...(pendingVariants.length === 0 && !detail.needsConfirm ? [] : [{ type: 'divider' as const }, { key: 'wechat', disabled: blockedExport, label: <span data-testid="report-copy-wechat" title={blockedExport ? blockTip : ''}>复制到微信</span>, icon: <Copy size={14} /> }])
+                  ],
+                  onClick: ({ key }) => { if (key === 'wechat') copyWechat(); else doExport(key as 'md' | 'pdf' | 'docx') }
+                }}>
+                  <Btn tone="secondary" icon={ChevronDown} data-testid="report-export-menu" loading={exporting === 'docx' || exporting === 'pdf' || exporting === 'md'}>导出</Btn>
+                </Dropdown>
+                <Dropdown trigger={['click']} menu={{
+                  items: [
+                    ...(!detail.confirmedAt && !(pendingVariants.length === 0 && detail.needsConfirm) ? [{ key: 'confirm', disabled: !!detail.blockReason && conflictCount === 0, label: <span data-testid="report-confirm">我已核对</span>, icon: <ShieldCheck size={14} /> }] : []),
+                    ...(!detail.confirmedAt && role === 'ops' ? [{ key: 'handover', label: <span data-testid="report-hand-over">交给老师核对</span>, icon: <ClipboardList size={14} /> }] : []),
+                    ...(detail.courseAdvice ? [{ key: 'advice', disabled: !detail.confirmedAt || detail.status === 'stale', label: <span data-testid="report-copy-advice" title={detail.confirmedAt ? (detail.status === 'stale' ? '这份报告已过期，请重新生成并核对后再复制' : '复制“可发给家长的话”这一段') : '先读一遍，没问题再点“我已核对”，之后才能复制给家长'}>复制给家长</span>, icon: <Copy size={14} /> }] : []),
+                    { key: 'ask', label: <span data-testid="report-ask-assistant">问助手</span>, icon: <MessageSquare size={14} /> }
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === 'confirm') confirm()
+                    else if (key === 'handover') handOver()
+                    else if (key === 'advice') copyAdvice()
+                    else if (key === 'ask') nav(`/assistant?report=${encodeURIComponent(detail.id)}`)
+                  }
+                }}>
+                  <Btn tone="secondary" icon={Ellipsis} data-testid="report-more-menu">更多</Btn>
+                </Dropdown>
               </div>
               {detail.reader === 'parent' && (
                 <div className="ewb-cardview__acts ewb-cardview__parent" data-testid="parent-card-actions">
@@ -523,11 +561,11 @@ export default function Report() {
                     <StatusLabel kind={detail.chars > 300 ? 'pending' : 'done'}>复制到微信 {detail.chars} 字{detail.chars > 300 ? '（超过 300，建议删减）' : '（建议不超过 300）'}</StatusLabel>
                   </span>
                 )}
-                {detail.status !== 'stale' && <span data-testid="report-fresh"><StatusLabel kind="done">最新 · {detail.createdAt} · {detail.model ?? ''}{detail.staleReasons.includes('model') ? '（当前设置的模型已换）' : ''}</StatusLabel></span>}
+                {detail.status !== 'stale' && <span data-testid="report-fresh"><StatusLabel kind="done">最新 · {when(detail.createdAt)}{detail.staleReasons.includes('model') ? '（AI 设置有改动）' : ''}</StatusLabel></span>}
               </div>
               <NoticeStack data-testid="report-notices">
               {detail.status === 'stale' && (
-                <UsageNote kind="caution" data-testid="report-stale"><b>已过期</b>（{detail.staleReasons.map(r => REASON[r]).join('；')}）。下面是 {detail.createdAt} 生成的旧结果，想要新数据请回到上面重新生成一份——不会自动重新生成。</UsageNote>
+                <UsageNote kind="caution" data-testid="report-stale"><b>已过期</b>（{detail.staleReasons.map(r => REASON[r]).join('；')}）。下面是 {when(detail.createdAt)} 生成的旧结果，想要新数据请回到上面重新生成一份——不会自动重新生成。</UsageNote>
               )}
               {detail.blockReason && <UsageNote kind="mistake" label="不能导出" data-testid="report-block-reason">{detail.blockReason}。{conflictCount > 0 ? '点上面的「我已核对」，在核对框里把矛盾的句子删掉后才能确认；' : ''}现在不能「我已核对」、复制到微信和导出。</UsageNote>}
               {detail.needsConfirm && <UsageNote kind="caution" data-testid="report-needs-confirm">家长版要先由老师核对：读一遍、改掉不对的地方，然后点上面的「我已核对」，才能导出或复制到微信。</UsageNote>}
@@ -554,8 +592,8 @@ export default function Report() {
                             {pt.status === 'failed'
                               ? <Btn tone="secondary" size="small" icon={RotateCw} data-testid={`part-retry-${pt.part}`} disabled={!pt.canRetry} loading={retryingKeys.has(`${detail.id}:${pt.part}`)} onClick={() => retryPart(pt.part)}>重试这一部分</Btn>
                               : (
-                                <Popconfirm title="重新生成这一部分？" description={pt.part === 'variants' ? '会换一批新题，已经勾过的“我核对过”会清掉。' : '其他部分不会受影响。'} okText="重新生成" cancelText="取消" disabled={!pt.canRetry} onConfirm={() => retryPart(pt.part)}>
-                                  <Btn tone="quiet" size="small" icon={RotateCw} data-testid={`part-retry-${pt.part}`} disabled={!pt.canRetry} loading={retryingKeys.has(`${detail.id}:${pt.part}`)}>重新生成这一部分</Btn>
+                                <Popconfirm title="重新生成这一部分？" description={pt.part === 'variants' ? '要重新跑好几分钟，会换一批新题，已经勾过的“我核对过”会清掉。' : '要重新跑好几分钟，其他部分不会受影响。'} okText="确定重新生成" cancelText="先不了" disabled={!pt.canRetry} onConfirm={() => retryPart(pt.part)}>
+                                  <Btn tone="quiet" size="small" data-testid={`part-retry-${pt.part}`} style={{ color: 'var(--ewb-ink-2)', fontSize: 'var(--ewb-fs-sm)' }} disabled={!pt.canRetry} loading={retryingKeys.has(`${detail.id}:${pt.part}`)}>重新生成这一部分</Btn>
                                 </Popconfirm>
                               )}
                           </span>
@@ -566,7 +604,7 @@ export default function Report() {
                 </ul>
               )}
               {detail.variants.length > 0 && (
-                <Panel title="AI 变形题核对（逐题勾「我核对过」，勾了的才会放进答题卡）" data-testid="variants-panel">
+                <Panel title="AI 变形题核对（逐题勾「我核对过」，勾了的才会放进答题卡）" data-testid="variants-panel" aside={pendingVariants.length > 1 ? <Btn tone="secondary" size="small" icon={CheckCheck} data-testid="variants-tick-all" loading={tickingAll} onClick={tickAll}>全部标为已核对</Btn> : undefined}>
                   <p className="ewb-variant__ans" data-testid="variants-left">
                     {(() => { const need = detail.variants.filter(v => v.status !== 'dropped' && !v.teacherOk).length; return need > 0 ? `还有 ${need} 道题没核对：没勾的题不会出现在答题卡上。` : '所有可用的题都核对过了。' })()}
                   </p>

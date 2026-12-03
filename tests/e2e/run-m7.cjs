@@ -91,7 +91,7 @@ async function main() {
     const n1 = await runCli(udFresh, ['import', pdf])
     check('M7 退出码 5', '没配 AI：import 报 ai_not_configured（退出码 5），提示到「设置 → AI 服务」里填写，命令行不能设置密钥；没有导入任何东西', failed(n1, 'ai_not_configured', 5) && /设置 → 管理员设置 → AI 服务|设置 → AI 服务/.test(n1.json.message) && /不能设置/.test(n1.json.message)
       && withWriteDb(udFresh, d => d.prepare('SELECT COUNT(*) c FROM papers').get().c) === 0, brief(n1))
-    const n2 = await runCli(udFresh, ['report', 'generate', '--reader', 'boss'])
+    const n2 = await runCli(udFresh, ['report', 'generate', '--reader', 'teacher'])
     check('M7 退出码 5', '没配 AI：report generate 同样报 ai_not_configured', failed(n2, 'ai_not_configured', 5), brief(n2))
     const c1 = await runCli(udFresh, ['papers', 'confirm', '3f2a4b5c-1111-4222-8333-444455556666'])
     check('M7 退出码 8', 'papers confirm 没带 --i-reviewed：退出码 8、confirmation_required，message 说明风险并让用户在界面里审核', failed(c1, 'confirmation_required', 8) && /界面里/.test(c1.json.message) && /--i-reviewed/.test(c1.json.message), brief(c1))
@@ -166,7 +166,7 @@ async function main() {
   // ───────────────────────── 阶段 3：报告 ─────────────────────────
   const gen = {}
   {
-    for (const reader of ['boss', 'teacher', 'parent', 'full']) {
+    for (const reader of ['teacher', 'parent', 'full']) {
       const r = await runCli(udA, ['report', 'generate', '--reader', reader, '--timeout', '600'])
       gen[reader] = r
       check(`M7 report generate ${reader}`, `report generate --reader ${reader}：返回 reportId、markdown、unverified、warnings、draft（没有老师核对都是 AI 草稿）`, r.code === 0 && okOne(r) && r.json.data.reader === reader && /^[0-9a-f-]{36}$/.test(r.json.data.id) && typeof r.json.data.markdown === 'string' && r.json.data.markdown.length > 50
@@ -174,18 +174,18 @@ async function main() {
     }
     const pj = gen.parent.json.data
     check('M7 家长版草稿', '家长版：返回的 JSON 里 parentDraft = true，并有「AI 草稿 · 未经老师核对，请勿直接发给家长」的 warning；没有任何命令能替老师点「我已核对」', pj.parentDraft === true && pj.confirmedAt === null && pj.warning && pj.warning.includes(BANNER)
-      && !gen.boss.json.data.parentDraft)
-    check('M7 内部代码', '报告正文里没有内部代码（过滤在命令行路径上照样生效）', !/\b[A-Z][A-Z0-9]*(?:\.[A-Z][A-Z0-9_]*)+\b|\b[A-Z]{2,}_[A-Z]+\b/.test(gen.full.json.data.markdown + gen.boss.json.data.markdown))
-    check('M7 退出码 2', 'report generate 缺 --reader / 读者不对：退出码 2', failed(await runCli(udA, ['report', 'generate']), 'usage', 2) && failed(await runCli(udA, ['report', 'generate', '--reader', 'ceo']), 'usage', 2))
+      && !gen.teacher.json.data.parentDraft)
+    check('M7 内部代码', '报告正文里没有内部代码（过滤在命令行路径上照样生效）', !/\b[A-Z][A-Z0-9]*(?:\.[A-Z][A-Z0-9_]*)+\b|\b[A-Z]{2,}_[A-Z]+\b/.test(gen.full.json.data.markdown + gen.teacher.json.data.markdown))
+    check('M7 退出码 2', 'report generate 缺 --reader / 读者不对：退出码 2', failed(await runCli(udA, ['report', 'generate']), 'usage', 2) && failed(await runCli(udA, ['report', 'generate', '--reader', 'ceo']), 'usage', 2) && failed(await runCli(udA, ['report', 'generate', '--reader', 'boss']), 'usage', 2))
     // 退出码 14：AI 服务出错（mock 对报告请求一直返回 500）
     mock.script([{ type: '500', times: 40, only: 'p3' }])
-    const af = await runCli(udA, ['report', 'generate', '--reader', 'boss', '--include-reviewing', '--timeout', '600'])
+    const af = await runCli(udA, ['report', 'generate', '--reader', 'teacher', '--include-reviewing', '--timeout', '600'])
     mock.clearScript()
     check('M7 退出码 14', 'AI 服务调用失败：退出码 14、ai_failed，message 是白话（不含 HTTP 状态码这类技术词）', failed(af, 'ai_failed', 14) && !/\b5\d\d\b|HTTP|token/i.test(af.json.message), brief(af))
-    const em = await runCli(udEmptyAi, ['report', 'generate', '--reader', 'boss'])
+    const em = await runCli(udEmptyAi, ['report', 'generate', '--reader', 'teacher'])
     check('M7 退出码 7', '范围里没有可统计的卷子：report generate 退出码 7、invalid_state（不花 AI 的钱）', failed(em, 'invalid_state', 7) && /没有计入统计的试卷/.test(em.json.message), brief(em))
     const lst = await runCli(udA, ['report', 'list'])
-    check('M7 report list', 'report list：4 份报告，每份有 id / 版本 / 是否草稿', lst.code === 0 && lst.json.data.reports.length === 4 && lst.json.data.reports.every(r => r.draft === true) && ['boss', 'teacher', 'parent', 'full'].every(x => lst.json.data.reports.some(r => r.reader === x)), brief(lst).slice(0, 200))
+    check('M7 report list', 'report list：3 份报告，每份有 id / 版本 / 是否草稿', lst.code === 0 && lst.json.data.reports.length === 3 && lst.json.data.reports.every(r => r.draft === true) && ['teacher', 'parent', 'full'].every(x => lst.json.data.reports.some(r => r.reader === x)), brief(lst).slice(0, 200))
     const sh = await runCli(udA, ['report', 'show', pj.id])
     check('M7 report show', 'report show <id>：完整 markdown、未核实句子、refs；家长版仍标草稿', sh.code === 0 && sh.json.data.markdown === pj.markdown && sh.json.data.parentDraft === true && Array.isArray(sh.json.data.refs), brief(sh).slice(0, 200))
   }
@@ -193,7 +193,7 @@ async function main() {
   // ───────────────────────── 阶段 4：导出 ─────────────────────────
   const outDir = path.join(work, 'exports'); fs.mkdirSync(outDir, { recursive: true })
   {
-    const parentId = gen.parent.json.data.id, bossId = gen.boss.json.data.id
+    const parentId = gen.parent.json.data.id, teacherId = gen.teacher.json.data.id
     const exp = (id, fmt, name, extra = []) => runCli(udA, ['report', 'export', id, '--format', fmt, '--out', path.join(outDir, name), ...extra])
     // 家长版（没点过「我已核对」）：三种格式都带草稿标记
     const pm = await exp(parentId, 'md', 'parent-draft.md')
@@ -207,17 +207,17 @@ async function main() {
     const pdfT = fs.existsSync(path.join(outDir, 'parent-draft.pdf')) ? (await pdfInfo(path.join(outDir, 'parent-draft.pdf'))).text : ''
     check('M7 导出 家长版 pdf', '家长版没核对导出 PDF：页面上有草稿标记；JSON 里 draft = true', pp.code === 0 && pp.json.data.draft === true && squash(pdfT).includes(squash(BANNER)), brief(pp) + pdfT.slice(0, 80))
     // 其他版本：正常导出，不加家长版的草稿标记（它们本来就保留「AI 草稿」页脚）
-    for (const [r, id] of [['boss', bossId], ['teacher', gen.teacher.json.data.id], ['full', gen.full.json.data.id]]) {
+    for (const [r, id] of [['teacher', gen.teacher.json.data.id], ['full', gen.full.json.data.id]]) {
       const e = await exp(id, 'md', `${r}.md`)
       const t = fs.readFileSync(path.join(outDir, `${r}.md`), 'utf8')
       check(`M7 导出 ${r}`, `${r} 导出 Markdown：成功，不带家长版的草稿标记（parentDraft = false），但 draft = true（没有老师核对过，都是 AI 草稿），开头来源注释写明「AI 草稿 · 请老师核对」`, e.code === 0 && e.json.data.draft === true && e.json.data.parentDraft === false && !t.includes(BANNER) && /^<!-- .*AI 草稿/.test(t), brief(e))
     }
-    const noExt = await runCli(udA, ['report', 'export', bossId, '--format', 'md', '--out', path.join(outDir, 'noext')])
+    const noExt = await runCli(udA, ['report', 'export', teacherId, '--format', 'md', '--out', path.join(outDir, 'noext')])
     check('M7 导出 扩展名', '--out 没写扩展名：自动补 .md', noExt.code === 0 && fs.existsSync(path.join(outDir, 'noext.md')), brief(noExt))
     const rf = path.join(outDir, 'result.json')
-    const withRf = await runCli(udA, ['report', 'export', bossId, '--format', 'md', '--out', path.join(outDir, 'b2.md'), '--result-file', rf])
+    const withRf = await runCli(udA, ['report', 'export', teacherId, '--format', 'md', '--out', path.join(outDir, 'b2.md'), '--result-file', rf])
     check('M7 导出 --result-file', 'report export 里 --out 是文档路径，JSON 副本用 --result-file', withRf.code === 0 && fs.existsSync(path.join(outDir, 'b2.md')) && fs.readFileSync(rf, 'utf8').trim() === withRf.out.trim())
-    check('M7 导出 参数', '缺 --out / --format / 格式不对：退出码 2', failed(await runCli(udA, ['report', 'export', bossId, '--format', 'md']), 'usage', 2) && failed(await runCli(udA, ['report', 'export', bossId, '--out', 'x.md']), 'usage', 2) && failed(await runCli(udA, ['report', 'export', bossId, '--format', 'txt', '--out', 'x']), 'usage', 2))
+    check('M7 导出 参数', '缺 --out / --format / 格式不对：退出码 2', failed(await runCli(udA, ['report', 'export', teacherId, '--format', 'md']), 'usage', 2) && failed(await runCli(udA, ['report', 'export', teacherId, '--out', 'x.md']), 'usage', 2) && failed(await runCli(udA, ['report', 'export', teacherId, '--format', 'txt', '--out', 'x']), 'usage', 2))
 
     // 老师在界面里点了「我已核对」之后：导出不再带草稿标记
     await open(udA)
@@ -254,14 +254,14 @@ async function main() {
     check('M7 命令写错也写结果文件', '命令写错（退出码 2）时，--result-file 指定的文件里也有 {ok:false,…}', failed(r6, 'usage', 2) && fs.existsSync(badOut) && JSON.parse(fs.readFileSync(badOut, 'utf8')).code === 'usage', brief(r6))
     check('M7 命令名不撞原型', 'constructor / toString 这类名字当命令：退出码 2（usage），不是内部错误', failed(await runCli(udA, ['constructor']), 'usage', 2) && failed(await runCli(udA, ['toString']), 'usage', 2))
     // 导出：目标已存在默认不覆盖；--overwrite 才行；不能导出到数据目录里
-    const bossId2 = gen.boss.json.data.id
+    const teacherId2 = gen.teacher.json.data.id
     const target = path.join(outDir, 'exists.md'); fs.writeFileSync(target, '旧文件')
-    const e1 = await runCli(udA, ['report', 'export', bossId2, '--format', 'md', '--out', target])
-    const e2 = await runCli(udA, ['report', 'export', bossId2, '--format', 'md', '--out', target, '--overwrite'])
-    const e3 = await runCli(udA, ['report', 'export', bossId2, '--format', 'md', '--out', path.join(udA, 'workbench-data', 'leak.md')])
+    const e1 = await runCli(udA, ['report', 'export', teacherId2, '--format', 'md', '--out', target])
+    const e2 = await runCli(udA, ['report', 'export', teacherId2, '--format', 'md', '--out', target, '--overwrite'])
+    const e3 = await runCli(udA, ['report', 'export', teacherId2, '--format', 'md', '--out', path.join(udA, 'workbench-data', 'leak.md')])
     check('M7 导出不静默覆盖', 'report export 目标已存在：默认拒绝（退出码 2、旧文件不变），加 --overwrite 才覆盖；不能导出到数据目录里', failed(e1, 'usage', 2) && /--overwrite/.test(e1.json.message) && e2.code === 0 && /^<!--/.test(fs.readFileSync(target, 'utf8')) && failed(e3, 'usage', 2) && !fs.existsSync(path.join(udA, 'workbench-data', 'leak.md')), brief(e1))
     // 输出编码：stdout 是纯 ASCII（Windows 控制台不会乱码），解析回来是原来的中文
-    const shAscii = await runCli(udA, ['report', 'show', bossId2])
+    const shAscii = await runCli(udA, ['report', 'show', teacherId2])
     check('M7 stdout 纯 ASCII', 'stdout 里的 JSON 是纯 ASCII（中文写成 \\uXXXX），Windows 的 PowerShell / cmd 在任何控制台编码下都不会乱码；解析回来 markdown 还是中文；写给 --result-file 的也是 ASCII', /^[\x00-\x7f]*$/.test(shAscii.out) && /\\u[0-9a-f]{4}/.test(shAscii.out) && /[\u4e00-\u9fa5]/.test(shAscii.json.data.markdown) && /^[\x00-\x7f]*$/.test(fs.readFileSync(prev, 'utf8')), shAscii.out.slice(0, 80))
     // 命令行不允许调用白名单以外的通道：这里只能间接验证——所有命令用到的通道都在白名单里（跑通了上面所有命令）
   }

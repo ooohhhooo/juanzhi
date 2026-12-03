@@ -70,7 +70,7 @@ export interface P3Input {
 
 /**
  * 样本提示（程序判定，不交给模型）。没有警示返回「无」。
- * 用词给老师、老板、家长都看得懂：不说「出现率」「基线学年」「目标学年」；门槛只有两档（少于 3 份 = 太少，只当线索；3–4 份 = 偏少，仅作方向参考），
+ * 用词给老师、家长都看得懂：不说「出现率」「基线学年」「目标学年」；门槛只有两档（少于 3 份 = 太少，只当线索；3–4 份 = 偏少，仅作方向参考），
  * 同一件事只说一次，不再同时出现「不足 5 份」「少于 3 份」两个说法。
  */
 export function p3SampleWarning(src: Pick<P3Source, 'dist' | 'cmp' | 'distinctGrades' | 'distinctExamTypes'>): string {
@@ -89,17 +89,6 @@ export function p3SampleWarning(src: Pick<P3Source, 'dist' | 'cmp' | 'distinctGr
     out.push(`年度变化：${bits.join('，')}，比较只能当线索`)
   }
   return out.length ? out.join('；') + '。' : '无'
-}
-
-/**
- * 老板版标题下面的那一行（程序写，不交给模型）：基于几份卷子、哪几个学年，仅作方向参考。
- * 样本够（5 份及以上、没有别的警示）时只写数据口径，不写「仅作方向参考」。
- */
-export function bossSampleLine(papers: number, years: string, warning: string): string {
-  const base = `基于 ${papers} 份卷子${years && !/未填写/.test(years) ? `（${years}）` : ''}`
-  return warning && warning !== '无'
-    ? `${base}，仅作方向参考；难度与易错点是 AI 估计，不是学生成绩。`
-    : `${base}；难度与易错点是 AI 估计，不是学生成绩。`
 }
 
 /** 年度变化摘要（程序写好的白话 + 数字；模型只转述）。只有一个学年、或某一侧没有卷子时返回「（无）」 */

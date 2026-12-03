@@ -863,6 +863,13 @@ export const MIGRATIONS: Array<(db: any) => void> = [
     );
     CREATE INDEX IF NOT EXISTS idx_grade_items_paper ON grade_items(paper_id);
     CREATE INDEX IF NOT EXISTS idx_grade_papers_student ON grade_papers(student_id, exam_date);`)
+  },
+  // v18 → v19（1.7.2）：去掉「老板版」报告。删掉 reports 里 reader = 'boss' 的行，连同挂在它们上面的分段（report_parts）和变形题（report_variants）；
+  // 其他读者的报告、其他表都不动。外键本来是级联删除，这里先显式删子表，不依赖 foreign_keys 开关。
+  (db) => {
+    db.exec(`DELETE FROM report_variants WHERE report_id IN (SELECT id FROM reports WHERE reader = 'boss');
+    DELETE FROM report_parts WHERE report_id IN (SELECT id FROM reports WHERE reader = 'boss');
+    DELETE FROM reports WHERE reader = 'boss';`)
   }
 ]
 

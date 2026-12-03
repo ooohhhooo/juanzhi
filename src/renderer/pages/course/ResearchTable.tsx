@@ -5,6 +5,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, Download, Paperclip, Sparkles } from 'lucide-react'
 import { locItem } from '../../../shared/tb-loc'
+import { plainEvidence } from '../../../shared/plain-evidence'
 import { useSubject } from '../../subject/SubjectContext'
 import { useStatsFilter } from '../../stats/StatsFilter'
 import FilterBar from '../../stats/StatsFilter'
@@ -241,7 +242,7 @@ export default function ResearchTable() {
       title: '匹配把握', width: W.match, render: (_: unknown, r) => (r.kp ? (
         <div data-testid="research-match" data-label={r.kp.matchLabel}>
           <Tag color={r.kp.matchScore >= 80 ? 'green' : 'blue'}>{r.kp.matchLabel}</Tag>
-          {r.kp.evidence && <div className="ewb-ana-meta">{r.kp.evidence}</div>}
+          {r.kp.evidence && <div className="ewb-ana-meta">{plainEvidence(r.kp.evidence)}</div>}
         </div>
       ) : '')
     },
@@ -252,7 +253,7 @@ export default function ResearchTable() {
           <span className="ewb-rt-loc__ed">{u.edition}</span>
           <span className="ewb-rt-loc__items">
             <div>{locItem(u)}{u.byCatalog && <span className="ewb-ana-meta" style={{ marginLeft: 4 }} data-testid="research-by-catalog">按目录</span>}{u.byBook && <span className="ewb-ana-meta" style={{ marginLeft: 4 }} data-testid="research-by-book">课本原文</span>}<Tag style={{ marginLeft: 6 }} color={u.score >= 60 ? 'green' : 'default'}>{u.similarity}</Tag></div>
-            <div className="ewb-ana-meta">{u.evidence}</div>
+            <div className="ewb-ana-meta">{plainEvidence(u.evidence)}</div>
           </span>
         </div>
       )) : <span className="ewb-ana-meta">没有找到足够像的单元</span>)
@@ -263,7 +264,7 @@ export default function ResearchTable() {
         <div style={{ display: 'grid', gap: 8 }}>
           {r.kp.examples.map(e => (
             <div key={e.id} data-testid="research-example">
-              <div className="ewb-ana-meta">《{e.paperTitle}》第 {e.no} 题{e.errorProne ? <Tag color="red" style={{ marginLeft: 6 }}>易错</Tag> : null}{e.why ? <span> · {e.why}</span> : null}</div>
+              <div className="ewb-ana-meta">《{e.paperTitle}》第 {e.no} 题{e.errorProne ? <Tag color="red" style={{ marginLeft: 6 }}>易错</Tag> : null}{e.why ? <span> · {plainEvidence(e.why)}</span> : null}</div>
               <div style={{ whiteSpace: 'pre-wrap' }}>{e.stem.slice(0, 200)}</div>
               {e.options.length > 0 && <div className="ewb-ana-meta">{e.options.join('　')}</div>}
               {e.answer && <div className="ewb-ana-meta">答案：{e.answer}</div>}
@@ -313,7 +314,7 @@ export default function ResearchTable() {
             </div>
             <div className="ewb-rep-row" style={{ gap: 8, alignItems: 'center' }}>
               <span><b>③</b>　</span>
-              <Btn tone="primary" size="small" data-testid="research-generate" loading={go && isFetching} onClick={() => { setGo(true); void qc.invalidateQueries({ queryKey: ['course', 'research'] }) }}>{go ? '重新生成对照表' : '生成对照表'}</Btn>
+              <Btn tone={t?.ready ? 'secondary' : 'primary'} size="small" data-testid="research-generate" loading={go && isFetching} onClick={() => { setGo(true); void qc.invalidateQueries({ queryKey: ['course', 'research'] }) }}>{go ? '重新生成对照表' : '生成对照表'}</Btn>
             </div>
             <Collapse size="small" ghost data-testid="research-more-settings" items={[{
               key: 'more', label: <span className="ewb-ana-meta">更多设置（第二份大纲对比、每节课例题数、试卷范围）</span>,
@@ -342,7 +343,7 @@ export default function ResearchTable() {
           </h3>
           {t.papers === 0 && (
             <div data-testid="research-no-papers"><EmptyState inline title="这个范围里还没有校内试卷" description="没有试卷就没有“校内原题”和“校内约占几分”。先去试卷库导入试卷，再回来生成。"
-              action={<Btn tone="primary" size="small" data-testid="research-goto-import" onClick={() => navigate('/')}>去导入试卷</Btn>} /></div>
+              action={<Btn tone="secondary" size="small" data-testid="research-goto-import" onClick={() => navigate('/')}>去导入试卷</Btn>} /></div>
           )}
           <p className="ewb-rep-note">试卷范围内共 {t.papers} 份{filter.includeReviewing ? '卷子（含待审核）' : '已审核的卷子'}{t.smallSample ? '（少于 3 份，不标“常考”）' : ''}。每节课只列最主要的几个知识点，“匹配把握”说的是这节课和知识点有多像；“按目录”表示教材目录只有概括，没有逐课核对。{ai.running ? ' AI 正在写修订小结……' : ''}{ai.note ? ` ${ai.note}` : ''}</p>
           <div className="ewb-rt-wrap" data-testid="research-grid-wrap">

@@ -13,13 +13,12 @@ const L = (id, seq, title, confidence = 'high') => ({ lessonId: id, outlineName:
 const rows = [{ code: 'GR.PAST', name: '一般过去时', papers: 3, paperTotal: 4, errorCount: 2, lessons: [L(12, 5, 'Animals')] }]
 const opts = (ids = ['o1'], extra = {}) => ({ course: { outlineIds: ids }, ...extra })
 
-// ── enabled：没勾 / 空数组都不跑；老板版永远不跑；家长版要 parentHint
+// ── enabled：没勾 / 空数组都不跑；家长版要 parentHint
 {
   for (const id of [COURSE_TEACHER_ID, COURSE_FULL_ID, COURSE_HINT_ID]) {
     assert.equal(courseEnabled(id, 'teacher', undefined), false)
     assert.equal(courseEnabled(id, 'teacher', {}), false)
     assert.equal(courseEnabled(id, 'teacher', opts([])), false)
-    assert.equal(courseEnabled(id, 'boss', opts(['o1'], { parentHint: true })), false, '老板版不加')
   }
   assert.equal(courseEnabled(COURSE_TEACHER_ID, 'teacher', opts()), true)
   assert.equal(courseEnabled(COURSE_TEACHER_ID, 'full', opts()), false)

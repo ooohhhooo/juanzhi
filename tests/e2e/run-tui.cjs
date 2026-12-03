@@ -276,7 +276,7 @@ async function main() {
   // 4.6 /report
   await t.type('/report'); t.send(ENTER); s = await t.waitFor(/报告给谁看/, 8000)
   snap(t, '09-report-reader')
-  check('/report', '先问读者：老师版 / 老板版 / 家长版 / 完整数据', /1\. 老师版/.test(s) && /2\. 老板版/.test(s) && /3\. 家长版/.test(s) && /4\. 完整数据/.test(s))
+  check('/report', '先问读者：老师版 / 家长版 / 完整数据（没有老板版）', /1\. 老师版/.test(s) && /2\. 家长版/.test(s) && /3\. 完整数据/.test(s) && !/老板/.test(s))
   t.send('1')
   s = await t.waitFor(/导出到当前目录|已确认的试卷|没有/, 90000)
   await sleep(500); s = t.screen()

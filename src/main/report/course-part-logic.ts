@@ -4,7 +4,6 @@
  *   course_teacher  老师版：课程列表（程序拼）+ 150–200 字「可发给家长的话」（AI）
  *   course_full     完整版：末尾「课程对照」表（程序拼，没有 AI）
  *   course_hint     家长版：结尾追加一句 ≤ 40 字的课程建议（AI）；加上会超过 300 字就丢掉并记告警
- *   老板版不加。
  */
 import { appendParentHint, buildTeacherCourseSection, PARENT_MAX_CHARS } from '../course/report-section.ts'
 import type { CourseKpRow } from '../course/report-section.ts'

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | **English**
 
-Turn a stack of primary-school Chinese, math and English exam papers into a "dictionary of exam points". You can see at a glance what was tested this year, where students make the most mistakes, and what changed compared with earlier years. Then generate analysis reports for different readers: a **boss version, a teacher version and a parent version**.
+Turn a stack of primary-school Chinese, math and English exam papers into a "dictionary of exam points". You can see at a glance what was tested this year, where students make the most mistakes, and what changed compared with earlier years. Then generate analysis reports for different readers: a **teacher version and a parent version**.
 
 - Free and open source. Installers for both Mac and Windows.
 - No sign-up, no login. Your papers and results stay on your own computer. Paper text is sent to an AI service of your own choice only when you ask the AI to split questions or write a report (see [section 10](#10-data-and-privacy)).
@@ -91,7 +91,6 @@ The trees follow the 2022 national curriculum standards and the new textbook edi
 
 | Report version | Who reads it | What it says |
 |---|---|---|
-| Boss version (老板版) | Boss, person in charge | A three-sentence conclusion: which areas the teaching-research team should invest in next semester, what can be said publicly now, and what the risks are |
 | Teacher version (老师版) | Tutoring teachers | A set of error-prone questions with screenshots from the original papers, solving tips, similar variant questions with an answer sheet. Can be copied as images |
 | Parent version (家长版) | Parents (sent to a WeChat group) | Under 300 Chinese characters, in plain language. Three items, each with "where the child often goes wrong + how to ask at home + what counts as a correct answer" |
 | Full data version (完整数据版) | Operations, teaching-research staff | Distribution, question types, difficulty, key and difficult points, year-on-year changes, so the numbers can be checked |
@@ -263,7 +262,7 @@ For more detail (changing computers, uninstalling, where the data is stored, and
 2. **Set up the AI once.** (Usually done by an administrator, once per computer.)
    - Go to the [DeepSeek Open Platform](https://platform.deepseek.com), register, and top up a small amount. Under "API Keys", create a key and copy it (it is shown only once).
    - In Juanzhi, open 「设置」(Settings), click 「展开管理员设置」(Show admin settings; this is a settings group inside the app, not an administrator account on the computer), then 「AI 服务」(AI service). Choose DeepSeek as the provider, paste the key, click 「保存」(Save), then 「测试连接」(Test connection). When you see 「连接成功」(Connection successful), you are done.
-3. **Pick a subject → import papers → review → make a report.** Pick the subject at the top of the sidebar (the import area says 「导入到：数学」, "import into: Math"), then drag the paper files into the window. In 「审核」(Review), go through the labels on each question. Then open 「AI 报告」(AI report), choose who the report is for (boss / teacher / parent / full data), and click generate.
+3. **Pick a subject → import papers → review → make a report.** Pick the subject at the top of the sidebar (the import area says 「导入到：数学」, "import into: Math"), then drag the paper files into the window. In 「审核」(Review), go through the labels on each question. Then open 「AI 报告」(AI report), choose who the report is for (teacher / parent / full data), and click generate.
 4. **(Optional) Upload a course outline.** In the sidebar, open 「课程大纲」→「添加课程大纲」(Add course outline), upload your course table, check what the AI organised, save, then open the 「课程对照」 tab on the dashboard.
 
 If you want to see how it works first without touching real data, go to 「设置」→「示例数据」→「加载示例数据」 (Settings → Sample data → Load sample data). This adds mock papers for all three subjects, and you can clear them with one click at any time.
@@ -462,7 +461,7 @@ If there are too few papers, the result says so. It does not draw hard conclusio
 juanzhi report generate --reader teacher --grade 4
 ```
 
-`--reader` chooses the reader: `boss` (boss version), `teacher` (teacher version), `parent` (parent version), `full` (full data version). Generating a report calls the AI and takes a minute or two. The result has the report's `id` (needed in the next step), the body text `markdown`, and `unverified`: sentences the program could not find evidence for when it checked. Please read them one by one.
+`--reader` chooses the reader: `teacher` (teacher version), `parent` (parent version), `full` (full data version). Generating a report calls the AI and takes a minute or two. The result has the report's `id` (needed in the next step), the body text `markdown`, and `unverified`: sentences the program could not find evidence for when it checked. Please read them one by one.
 
 **Step 6: Export to a file**
 
@@ -509,7 +508,7 @@ After the short command is installed and you have **quit Juanzhi**, send the who
 ```text
 I have installed 「卷知」 (a primary-school exam analysis app) on my computer. It has a command line called juanzhi. Please read this guide before you do anything:
 https://raw.githubusercontent.com/ooohhhooo/juanzhi/main/skills/juanzhi/SKILL.md
-Then help me: first run juanzhi status to check the status; then import these exam papers from my Downloads folder and wait for the analysis to finish; when it is done, remind me to review them by hand in the 卷知 window, and wait until I have finished reviewing, quit 卷知 and tell you "done" before you continue; then generate a boss-version report and export it as Word to my Desktop.
+Then help me: first run juanzhi status to check the status; then import these exam papers from my Downloads folder and wait for the analysis to finish; when it is done, remind me to review them by hand in the 卷知 window, and wait until I have finished reviewing, quit 卷知 and tell you "done" before you continue; then generate a teacher-version report and export it as Word to my Desktop.
 Do not ask me for my API Key. If there is an error, tell me the message exactly as it is.
 ```
 

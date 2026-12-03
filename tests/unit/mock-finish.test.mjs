@@ -36,8 +36,8 @@ const run = (id, reader, quirks) => {
   assert.deepEqual(fin.unverified.map(u => u.kind).sort(), ['conflict', 'unverified'], JSON.stringify(fin.unverified))
   assert.ok(fin.unverified.some(u => u.kind === 'conflict' && /time for/.test(u.sentence)) && fin.unverified.some(u => u.kind === 'unverified' && /be good at/.test(u.sentence)))
 }
-// 没毛病的完整版 / 老师版 / 老板版：不应该有任何「未核实」（mock 的文字都取自输入）
-for (const [id, reader] of [['p3_report', 'full'], ['p3_teacher', 'teacher'], ['p3_boss', 'boss']]) {
+// 没毛病的完整版 / 老师版：不应该有任何「未核实」（mock 的文字都取自输入）
+for (const [id, reader] of [['p3_report', 'full'], ['p3_teacher', 'teacher']]) {
   const { fin } = run(id, reader, {})
   assert.deepEqual(fin.unverified, [], `${reader}：没毛病的输出不该被标：${JSON.stringify(fin.unverified)}`)
 }

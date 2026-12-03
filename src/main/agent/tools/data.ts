@@ -294,11 +294,11 @@ export const courseCoverage: ToolDef = {
 }
 
 // ───────── reports_list / report_read ─────────
-const readerOf = (r: any): ReportReader => (['boss', 'parent', 'teacher', 'full'].includes(r.reader) ? r.reader : 'full')
+const readerOf = (r: any): ReportReader => (['parent', 'teacher', 'full'].includes(r.reader) ? r.reader : 'full')
 export const reportsList: ToolDef = {
   name: 'reports_list', label: '看已生成的报告', planSafe: true,
   level: 'read',
-  description: '列出「报告」页里已经生成的考情分析报告：编号、版本（老板版 / 家长版 / 老师版 / 完整数据版）、范围、生成时间、是否已由老师核对。读内容用 report_read。',
+  description: '列出「报告」页里已经生成的考情分析报告：编号、版本（家长版 / 老师版 / 完整数据版）、范围、生成时间、是否已由老师核对。读内容用 report_read。',
   schema: z.object({ limit: z.number().int().min(1).max(50).default(20) }),
   run: (a, ctx) => {
     const rows = ctx.db.prepare("SELECT rowid AS n, id, reader, filter_json, created_at, confirmed_at, length(markdown) AS len FROM reports WHERE kind = 'report' AND subject = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").all(subjectOf(ctx), a.limit ?? 20) as any[]

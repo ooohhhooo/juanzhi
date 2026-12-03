@@ -18,8 +18,6 @@ import p2System from './prompts/p2_yoy.system.txt?raw'
 import p2User from './prompts/p2_yoy.user.txt?raw'
 import p3System from './prompts/p3_report.system.txt?raw'
 import p3User from './prompts/p3_report.user.txt?raw'
-import p3BossSystem from './prompts/p3_boss.system.txt?raw'
-import p3BossUser from './prompts/p3_boss.user.txt?raw'
 import p3ParentSystem from './prompts/p3_parent.system.txt?raw'
 import p3ParentUser from './prompts/p3_parent.user.txt?raw'
 import p3TeacherSystem from './prompts/p3_teacher.system.txt?raw'
@@ -69,8 +67,6 @@ import cn_p2_kp_system from './prompts/p2_kp.chinese.system.txt?raw'
 import cn_p2_kp_user from './prompts/p2_kp.chinese.user.txt?raw'
 import cn_p3_report_system from './prompts/p3_report.chinese.system.txt?raw'
 import cn_p3_report_user from './prompts/p3_report.chinese.user.txt?raw'
-import cn_p3_boss_system from './prompts/p3_boss.chinese.system.txt?raw'
-import cn_p3_boss_user from './prompts/p3_boss.chinese.user.txt?raw'
 import cn_p3_parent_system from './prompts/p3_parent.chinese.system.txt?raw'
 import cn_p3_parent_user from './prompts/p3_parent.chinese.user.txt?raw'
 import cn_p3_teacher_system from './prompts/p3_teacher.chinese.system.txt?raw'
@@ -99,8 +95,6 @@ import ma_p2_kp_system from './prompts/p2_kp.math.system.txt?raw'
 import ma_p2_kp_user from './prompts/p2_kp.math.user.txt?raw'
 import ma_p3_report_system from './prompts/p3_report.math.system.txt?raw'
 import ma_p3_report_user from './prompts/p3_report.math.user.txt?raw'
-import ma_p3_boss_system from './prompts/p3_boss.math.system.txt?raw'
-import ma_p3_boss_user from './prompts/p3_boss.math.user.txt?raw'
 import ma_p3_parent_system from './prompts/p3_parent.math.system.txt?raw'
 import ma_p3_parent_user from './prompts/p3_parent.math.user.txt?raw'
 import ma_p3_teacher_system from './prompts/p3_teacher.math.system.txt?raw'
@@ -150,7 +144,6 @@ const DEFAULTS: Record<string, string> = {
   'p1_vision.system': trimEnd(p1VisionSystem), 'p1_vision.user': trimEnd(p1VisionUser),
   'p2_yoy.system': trimEnd(p2System), 'p2_yoy.user': trimEnd(p2User),
   'p3_report.system': trimEnd(p3System), 'p3_report.user': trimEnd(p3User),
-  'p3_boss.system': trimEnd(p3BossSystem), 'p3_boss.user': trimEnd(p3BossUser),
   'p3_parent.system': trimEnd(p3ParentSystem), 'p3_parent.user': trimEnd(p3ParentUser),
   'p3_teacher.system': trimEnd(p3TeacherSystem), 'p3_teacher.user': trimEnd(p3TeacherUser),
   'p2_kp.system': trimEnd(p2KpSystem), 'p2_kp.user': trimEnd(p2KpUser),
@@ -176,7 +169,6 @@ const DEFAULTS: Record<string, string> = {
   'chinese:p2_yoy.system': trimEnd(cn_p2_yoy_system), 'chinese:p2_yoy.user': trimEnd(cn_p2_yoy_user),
   'chinese:p2_kp.system': trimEnd(cn_p2_kp_system), 'chinese:p2_kp.user': trimEnd(cn_p2_kp_user),
   'chinese:p3_report.system': trimEnd(cn_p3_report_system), 'chinese:p3_report.user': trimEnd(cn_p3_report_user),
-  'chinese:p3_boss.system': trimEnd(cn_p3_boss_system), 'chinese:p3_boss.user': trimEnd(cn_p3_boss_user),
   'chinese:p3_parent.system': trimEnd(cn_p3_parent_system), 'chinese:p3_parent.user': trimEnd(cn_p3_parent_user),
   'chinese:p3_teacher.system': trimEnd(cn_p3_teacher_system), 'chinese:p3_teacher.user': trimEnd(cn_p3_teacher_user),
   'chinese:p3_tricks.system': trimEnd(cn_p3_tricks_system), 'chinese:p3_tricks.user': trimEnd(cn_p3_tricks_user),
@@ -193,7 +185,6 @@ const DEFAULTS: Record<string, string> = {
   'math:p2_yoy.system': trimEnd(ma_p2_yoy_system), 'math:p2_yoy.user': trimEnd(ma_p2_yoy_user),
   'math:p2_kp.system': trimEnd(ma_p2_kp_system), 'math:p2_kp.user': trimEnd(ma_p2_kp_user),
   'math:p3_report.system': trimEnd(ma_p3_report_system), 'math:p3_report.user': trimEnd(ma_p3_report_user),
-  'math:p3_boss.system': trimEnd(ma_p3_boss_system), 'math:p3_boss.user': trimEnd(ma_p3_boss_user),
   'math:p3_parent.system': trimEnd(ma_p3_parent_system), 'math:p3_parent.user': trimEnd(ma_p3_parent_user),
   'math:p3_teacher.system': trimEnd(ma_p3_teacher_system), 'math:p3_teacher.user': trimEnd(ma_p3_teacher_user),
   'math:p3_tricks.system': trimEnd(ma_p3_tricks_system), 'math:p3_tricks.user': trimEnd(ma_p3_tricks_user),
@@ -211,7 +202,6 @@ const TITLES: Record<PromptId, string> = {
   p1_vision: 'P1 解析（视觉版）：页面图片 → 题目清单',
   p2_yoy: 'P2 年度变化分析',
   p3_report: 'P3 考情分析报告：完整数据版',
-  p3_boss: 'P3 考情分析报告：老板版',
   p3_parent: 'P3 考情分析报告：家长版',
   p3_teacher: 'P3 考情分析报告：老师版',
   p2_kp: 'P2 单个考点分析（看板抽屉）',
@@ -239,7 +229,7 @@ export const PLACEHOLDERS: Record<PromptId, string[]> = {
   p1_text: [...P1_COMMON, 'OCR_TEXT'],
   p1_vision: [...P1_COMMON, 'PAGE_LIST'],
   p2_yoy: ['FILTER_DESC', 'TARGET_YEAR', 'TARGET_PAPERS', 'BASE_YEARS', 'BASE_PAPERS', 'TARGET_TEXTBOOKS', 'BASE_TEXTBOOKS', 'SAMPLE_WARNING', 'ADDED', 'REMOVED', 'CHANGED', 'HOT', 'EVIDENCE'],
-  p3_report: P3_PH, p3_boss: P3_PH, p3_parent: P3_PH, p3_teacher: [...P3_PH, 'ERROR_ITEMS'],
+  p3_report: P3_PH, p3_parent: P3_PH, p3_teacher: [...P3_PH, 'ERROR_ITEMS'],
   p2_kp: ['FILTER_DESC', 'PAPER_COUNT', 'YEARS', 'SAMPLE_WARNING', 'KP_NAME', 'KP_DATA', 'KP_SAMPLES', 'EVIDENCE'],
   p3_tricks: ['ERROR_ITEMS', 'EVIDENCE'],
   p4_variant_gen: ['VARIANT_KPS', 'EVIDENCE'],

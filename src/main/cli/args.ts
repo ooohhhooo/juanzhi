@@ -266,10 +266,10 @@ export function paperFilterFromFlags(flags: Record<string, string | true>, fallb
   return f
 }
 
-export const READER_FLAGS = ['boss', 'teacher', 'parent', 'full']
+export const READER_FLAGS = ['teacher', 'parent', 'full']
 export function readerFromFlags(flags: Record<string, string | true>): string {
   const r = flags.reader
-  if (r === undefined) throw usage('报告要用 --reader 指定读者：boss（老板）、teacher（老师）、parent（家长）、full（完整数据）')
+  if (r === undefined) throw usage('报告要用 --reader 指定读者：teacher（老师）、parent（家长）、full（完整数据）')
   return oneOf('reader', r, READER_FLAGS)!
 }
 export function exportFormatFromFlags(flags: Record<string, string | true>): 'md' | 'docx' | 'pdf' {

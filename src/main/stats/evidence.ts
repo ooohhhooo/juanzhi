@@ -74,7 +74,7 @@ export function collectEvidence(db: Db, scope: PaperScope, opts: { codes?: strin
     CROSS JOIN closure c ON c.code = k.kp_code
     WHERE ${scope.where} GROUP BY c.anc`).all(...scope.params) as Array<{ node: string; papers: number }>
   const papersOf = new Map(present.map(r => [r.node, r.papers]))
-  // 分值占比最高的知识点（连词成句、书面表达这类题型对应的）要有证据：老师版 / 老板版据此才写得出「这块分最多，怎么练」。
+  // 分值占比最高的知识点（连词成句、书面表达这类题型对应的）要有证据：老师版据此才写得出「这块分最多，怎么练」。
   // 不看有没有易错说明——分值高、没有易错题的知识点正是以前被漏掉的
   const byScore = db.prepare(`WITH RECURSIVE ${CLOSURE_CTE}
     SELECT c.anc AS node, SUM(COALESCE(q.score, 0)) AS score

@@ -13,7 +13,7 @@ import type { AgentTool } from './tool-types'
 import { sessionSubject } from './store'
 
 const Params = z.object({
-  reader: z.enum(['parent', 'teacher', 'boss', 'full']).describe('版本：parent 家长版、teacher 老师版、boss 老板版、full 完整数据版'),
+  reader: z.enum(['parent', 'teacher', 'full']).describe('版本：parent 家长版、teacher 老师版、full 完整数据版'),
   grade: z.enum(['1', '2', '3', '4', '5', '6']).optional(),
   semester: z.enum(['上', '下']).optional(),
   school_year_start: z.number().int().min(2000).max(2100).optional(),
@@ -27,7 +27,7 @@ const scopeText = (a: Args) => [a.paperIds?.length ? `选中的 ${a.paperIds.len
 
 export const reportGenerate: AgentTool<Args> = {
   name: 'report_generate',
-  description: '生成一份考情分析报告（和「报告」页的生成完全一样：老板版 / 家长版 / 老师版 / 完整数据版），会调用 AI、需要一两分钟，生成后保存在「报告」页。用户明确要「出一份报告」时才用；先用 papers_list 确认范围里有已审核的试卷。返回报告编号和开头一段，需要全文用 report_read。',
+  description: '生成一份考情分析报告（和「报告」页的生成完全一样：家长版 / 老师版 / 完整数据版），会调用 AI、需要一两分钟，生成后保存在「报告」页。用户明确要「出一份报告」时才用；先用 papers_list 确认范围里有已审核的试卷。返回报告编号和开头一段，需要全文用 report_read。',
   params: Params,
   level: 'write',
   preview: a => `生成一份${READER_LABEL[a.reader as ReportReader]}报告（范围：${scopeText(a)}），会调用 AI，保存在「报告」页`,
