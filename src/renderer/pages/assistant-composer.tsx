@@ -96,7 +96,7 @@ export default function Composer(p: ComposerProps) {
           {p.extra}
           {p.chips.map(c => (
             <span key={c.key} className="ewb-as-tagchip" data-testid="assistant-chip" data-kind={c.kind} data-leaving={leaving.includes(c.key) || undefined}>{KIND_LABEL[c.kind]} · {c.label}
-              <button type="button" aria-label="去掉" data-testid="assistant-chip-remove" onClick={() => removeChip(c.key)}><X size={12} /></button></span>
+              <button type="button" aria-label="去掉" title="去掉" data-testid="assistant-chip-remove" onClick={() => removeChip(c.key)}><X size={12} /></button></span>
           ))}
         </div>
       )}
@@ -122,7 +122,7 @@ export default function Composer(p: ComposerProps) {
       </div>
       <div className="ewb-as-composer__bar">
         <Dropdown menu={{ items: plusItems }} trigger={['click']} placement="topLeft" rootClassName="ewb-as-dd">
-          <button type="button" className="ewb-as-iconbtn" aria-label="添加" data-testid="assistant-plus"><Plus size={16} /></button>
+          <button type="button" className="ewb-as-iconbtn" aria-label="添加" title="添加附件、数据或技能" data-testid="assistant-plus"><Plus size={16} /></button>
         </Dropdown>
         <Dropdown menu={{ items: approvalItems, selectedKeys: [p.approval] }} trigger={['click']} placement="topLeft" rootClassName="ewb-as-dd">
           <button type="button" className="ewb-as-chiplink" data-testid="assistant-approval-tag" title={APPROVAL_HINT[p.approval]}>{p.approval === 'ask-all' ? <Hand size={13} strokeWidth={1.9} style={{ verticalAlign: '-2px' }} /> : <ShieldCheck size={13} strokeWidth={1.9} style={{ verticalAlign: '-2px' }} />} {APPROVAL_LABEL[p.approval]}</button>
@@ -132,7 +132,7 @@ export default function Composer(p: ComposerProps) {
         </Dropdown>
         <span style={{ flex: 1 }} />
         <Popover content={modelPop} trigger="click" placement="topRight" open={modelOpen} onOpenChange={setModelOpen} arrow={false} rootClassName="ewb-as-dd ewb-as-pp">
-          <button type="button" className="ewb-as-chiplink ewb-as-modelbtn" data-testid="assistant-model-btn" data-open={modelOpen || undefined} aria-expanded={modelOpen}><SlidersHorizontal size={13} style={{ verticalAlign: '-2px' }} /> <span className="ewb-as-modeltxt">{curModel} · {EFFORT_LABEL[p.effort]}</span></button>
+          <button type="button" className="ewb-as-chiplink ewb-as-modelbtn" data-testid="assistant-model-btn" data-open={modelOpen || undefined} aria-expanded={modelOpen}><SlidersHorizontal size={13} style={{ verticalAlign: '-2px' }} /> <span className="ewb-as-modeltxt">思考方式 · {EFFORT_LABEL[p.effort]}</span></button>
         </Popover>
         <button type="button" className="ewb-as-send" aria-label="发送" title={p.attachBusy ? '附件还在读取，稍等' : '发送（Enter）'} disabled={!p.value.trim() || p.busy || p.disabled || p.attachBusy} data-testid="assistant-send" onClick={p.onSend}><ArrowUp size={16} strokeWidth={2.2} /></button>
       </div>

@@ -68,7 +68,7 @@ assert.equal(pb.loadPlaybook('renewal').source, 'builtin', '不传数据目录�
 // 解析器自身
 assert.equal(parsePlaybook('没有头部').ok, false)
 assert.equal(parsePlaybook('---\nname: a\n---\n正文').ok, false)
-assert.match(parsePlaybook('---\nname: a-b\ndescription: 描述描述\nroles: [老板]\nwhen: 某种情况\n---\n正文').error, /不认识：老板/)
+assert.match(parsePlaybook('---\nname: a-b\ndescription: 描述描述\nroles: [保安]\nwhen: 某种情况\n---\n正文').error, /不认识：保安/)
 assert.equal(parsePlaybook('---\nname: a-b\ndescription: 描述描述\nroles: [运营, 教研]\nwhen: 某种情况\n---\n正文').playbook.roles.length, 2)
 assert.equal(parsePlaybook('---\nname: A_B\ndescription: x\nroles: [运营]\nwhen: y\n---\n正文').ok, false)
 

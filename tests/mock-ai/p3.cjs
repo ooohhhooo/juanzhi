@@ -13,7 +13,7 @@
 //   wrongRule   —— 把 time for / time to 的规则写反（真实 AI 犯过的错）；程序应标「与题目解释矛盾」（家长版直接删掉）
 //   inventRule  —— 写一条证据里没有的规则；程序应标「未核实」
 //   parentStats —— 家长版里混进统计词和百分比；程序应删掉那句
-//   readers：按 system 里的「【读者：…】」写四种版本（老板 / 家长 / 老师 / 完整数据）
+//   readers：按 system 里的「【读者：…】」写三种版本（家长 / 老师 / 完整数据）
 const SECTIONS = { KP: '【知识点分布】', QT: '【题型分布】', DIFF: '【难度分布】', ERR: '【AI估计的易错点（样本）】' }
 
 function block(user, head) {
@@ -95,24 +95,6 @@ function noteLine(t, quirks) {
   return t.warn !== '无' && !quirks.dropWarning ? `> ${note}${t.warn}结论仅供参考。` : `> ${note}`
 }
 
-/** 老板版：三句话结论 + 教研重点与课程卖点 + 风险提示；没有表格、没有代码 */
-function buildBoss(user, quirks = {}) {
-  const t = parse(user)
-  const l2 = t.kp.filter(r => r[0] === '二级' && r[8] !== '个例')
-  const names = l2.slice(0, 3).map(r => r[2])
-  const L = [`# ${t.filter} 考情分析报告`, noteLine(t, quirks), '', '## 三句话结论',
-    `1. **今年考什么**：${names.join('、') || '各类基础知识点'}几乎每份卷子都考。`,
-    `2. **最容易丢分在哪**：${t.err[0] ? `${t.err[0][1]}（${t.err[0][2]}）` : '没有明显集中的易错点'}。`,
-    '3. **建议怎么做**：教研先抓这几个考点，课程里做成专项。', '',
-    '## 教研重点与课程卖点',
-    ...names.map((n, i) => `- **教研重点**：${n}（每份卷子都有）——${i === 0 ? '占分最多' : '常考'}。`),
-    '- **课程卖点**：针对最常考的考点做专项训练，讲清楚易错的地方。', '',
-    '## 风险提示', `- 当前只有 ${t.sample[1] ?? '?'} 份卷子，结论仅供参考。`, '- 难度和易错点是 AI 估计，需要教研核对。']
-  if (quirks.echoCodes) L.push('- 内部编号 GR.NOUN.PLURAL 仅供测试。')
-  if (quirks.noAdvice) L.splice(L.indexOf('## 风险提示'), 6)
-  return L.join('\n')
-}
-
 /** 家长版：老师口吻的群消息——开头问候、3 个要点（在家做 + 标准答案 + 取自证据的例句 + 【考点】标记）、结尾回答「要不要担心」；不写标题 */
 function buildParent(user, quirks = {}) {
   const t = parse(user)
@@ -149,7 +131,7 @@ function buildTeacher(user, quirks = {}) {
 /** 按 system 里的「【读者：…】」写对应版本；没有标记（旧用法）就是完整数据版 */
 function build(user, quirks = {}, sys = '') {
   const reader = /【读者：([^】]+)】/.exec(sys)?.[1] ?? ''
-  let md = /老板/.test(reader) ? buildBoss(user, quirks) : /家长/.test(reader) ? buildParent(user, quirks) : /辅导老师/.test(reader) ? buildTeacher(user, quirks) : buildFull(user, quirks)
+  let md = /家长/.test(reader) ? buildParent(user, quirks) : /辅导老师/.test(reader) ? buildTeacher(user, quirks) : buildFull(user, quirks)
   if (quirks.backtick) md = md.replace(/(\[[^\[\]\n·]{1,60} · [^\[\]\n·]{1,30}\])/g, '`$1`')
   return md
 }

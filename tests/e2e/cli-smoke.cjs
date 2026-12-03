@@ -1,5 +1,5 @@
 // 命令行（M7）的冒烟：被 smoke-packaged.cjs 在窗口关闭之后调用（同一份 userData、mock AI 还活着），也可以被开发版测试调用。
-//   · 从 Node 里 spawn 可执行文件：status → 导入一份 PDF（mock AI）→ 确认 → 生成老板版 / 家长版 → 导出家长版 docx（草稿标记）
+//   · 从 Node 里 spawn 可执行文件：status → 导入一份 PDF（mock AI）→ 确认 → 生成老师版 / 家长版 → 导出家长版 docx（草稿标记）
 //   · 环境里带 ELECTRON_RUN_AS_NODE=1（WorkBuddy、VS Code 终端等基于 Electron 的 Agent）时，直接调用可执行文件、通过 juanzhi 短命令都要照样返回 ok:true（打包版关了 RunAsNode 熔丝）
 //   · Windows 额外验证「GUI 子系统程序拿不到输出和退出码」这个问题的解法：
 //       - juanzhi.cmd 在 PowerShell 和 cmd 里都是同步的，读得到 stdout 和退出码（成功 0、失败非 0）
@@ -64,8 +64,8 @@ module.exports = async function cliSmoke(o) {
     const cf = await cli(['papers', 'confirm', pid, '--i-reviewed'])
     check('CLI 确认', '`papers confirm <id> --i-reviewed`：整份确认', cf.code === 0 && cf.json?.data?.status === 'done', `${cf.code} ${cf.out.slice(0, 160)}`)
   }
-  const boss = note(await cli(['report', 'generate', '--reader', 'boss', '--timeout', '600'], { timeout: 660000 }))
-  check('CLI 报告', '`cli report generate --reader boss`：mock AI 生成，返回 id / markdown / unverified / warnings', boss.code === 0 && boss.json?.ok && boss.json.data.markdown.length > 50 && Array.isArray(boss.json.data.unverified), `${boss.code} ${boss.out.slice(0, 160)} ${boss.err.slice(-150)}`)
+  const teacherRep = note(await cli(['report', 'generate', '--reader', 'teacher', '--timeout', '600'], { timeout: 660000 }))
+  check('CLI 报告', '`cli report generate --reader teacher`：mock AI 生成，返回 id / markdown / unverified / warnings', teacherRep.code === 0 && teacherRep.json?.ok && teacherRep.json.data.markdown.length > 50 && Array.isArray(teacherRep.json.data.unverified), `${teacherRep.code} ${teacherRep.out.slice(0, 160)} ${teacherRep.err.slice(-150)}`)
   const par = note(await cli(['report', 'generate', '--reader', 'parent', '--timeout', '600'], { timeout: 660000 }))
   check('CLI 家长版草稿', '家长版没有老师核对：返回 parentDraft = true 和「AI 草稿 · 未经老师核对，请勿直接发给家长」', par.code === 0 && par.json?.data?.parentDraft === true && (par.json.data.warning || '').includes(BANNER), `${par.code} ${par.out.slice(0, 160)}`)
   if (par.json?.data?.id) {
@@ -77,7 +77,7 @@ module.exports = async function cliSmoke(o) {
     const pdfExport = await cli(['report', 'export', par.json.data.id, '--format', 'pdf', '--out', path.join(work, 'cli-parent-draft.pdf')])
     check('CLI 导出 PDF', '打包版用命令行导出 PDF（隐藏的离屏窗口 printToPDF）：成功，%PDF 头', pdfExport.code === 0 && fs.existsSync(path.join(work, 'cli-parent-draft.pdf')) && fs.readFileSync(path.join(work, 'cli-parent-draft.pdf')).subarray(0, 5).toString('latin1') === '%PDF-', `${pdfExport.code} ${pdfExport.out.slice(0, 160)}`)
   }
-  check('CLI 没有崩溃', '命令行的每个命令都正常结束（退出码在 0–255 之内，没有访问违规 0xC0000005 之类的崩溃），并且都有 JSON 输出', [st, bad, imp, boss, par].every(r => !crashed(r) && r.json), [st, bad, imp, boss, par].map(r => crashed(r) || !r.json ? `${r.code}: ${r.err.slice(-300)}` : r.code).join(' | '))
+  check('CLI 没有崩溃', '命令行的每个命令都正常结束（退出码在 0–255 之内，没有访问违规 0xC0000005 之类的崩溃），并且都有 JSON 输出', [st, bad, imp, teacherRep, par].every(r => !crashed(r) && r.json), [st, bad, imp, teacherRep, par].map(r => crashed(r) || !r.json ? `${r.code}: ${r.err.slice(-300)}` : r.code).join(' | '))
   // 密钥：所有输出、导出的文件文字、结果文件里都不能有 API Key，也不能有加密后的密钥字段名
   for (const f of ['cli-parent-draft.docx', 'cli-parent-draft.pdf']) { try { everything.push(fs.readFileSync(path.join(work, f)).toString('latin1')) } catch { /* 没生成 */ } }
   const apiKeyLeak = everything.join('\n').match(/sk-smoke-key|ai_key_enc/)

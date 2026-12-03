@@ -1,6 +1,6 @@
 // M6 端到端：让不懂英语的人也能用。
 //   A1 AI 不再因输出长度失败（推理模型思考中、写不完自动加大上限重试、两次都写不完留草稿、白话报错、队列只给「重试」）
-//   A2 报告分读者（老板 / 家长 / 老师 / 完整数据）、标题含年级 / 学期 / 日期、家长版「我已核对」才能导出 / 复制到微信、去代码、去反引号
+//   A2 报告分读者（家长 / 老师 / 完整数据）、标题含年级 / 学期 / 日期、家长版「我已核对」才能导出 / 复制到微信、去代码、去反引号
 //   A3 事实核对（time for / time to 写反标「与题目解释矛盾」，证据里没有的标「未核实」）、「AI 草稿 · 请老师核对」
 //   A4 重复 / 部分重复的卷子（真实案例：g4-2025-page1.png 是 g4-2025.pdf 的第 1 页）
 //   A5 首页角色引导、使用说明；B6 白话 / 隐藏代码 / 管理员设置；B7 知识点白话；B8 样本少不下结论；B9 审核页不悄悄改变；B10 引用截图；C 档导出 Word / PDF 提示 / ._ 清理
@@ -9,7 +9,7 @@ const M = require('./m4-lib.cjs')
 const { SPEC, seed } = require('./fixtures-m3.cjs')
 const naive = require('./naive.cjs')
 const { DatabaseSync } = require('node:sqlite')
-const { check, sleep, waitFor, withDb, fs, path, work, SECRET, pageImg, ctx, T, txt, goto, setFilter, api, stubSave, cfgFor, saveCfg, root, startMock, open, closeApp, pdfInfo, L } = M
+const { check, sleep, waitFor, withDb, fs, path, work, SECRET, pageImg, ctx, T, txt, menuPick, menuDisabled, goto, setFilter, api, stubSave, cfgFor, saveCfg, root, startMock, open, closeApp, pdfInfo, L } = M
 const mammoth = require(path.join(root, 'node_modules/mammoth'))
 
 const FRIENDLY = 'AI 这次没写完，已经自动重试过；可以点「重试」，多次失败请联系管理员'
@@ -36,7 +36,7 @@ async function generate(reader, { expectError = false, waitMs = 60000 } = {}) {
   // 入库之后，页面还要取详情、把新报告渲染出来；后面的断言要读页面（引用卡片、标记），必须等到页面上显示的就是这一份（标题里带版本名），
   // 不能在入库那一刻就去数元素——那是「A2 老师版」偶发失败的根因：入库了，但正文还是上一份报告或还没画完
   if (ok && !expectError) {
-    const label = { boss: '老板版', parent: '家长版', teacher: '老师版', full: '完整数据版' }[reader]
+    const label = { parent: '家长版', teacher: '老师版', full: '完整数据版' }[reader]
     await waitFor(async () => (await T('report-body').count()) > 0 && (await T('report-body').innerText().catch(() => '')).includes(label), 15000)
   }
   return { ok, row: reports()[reports().length - 1] }
@@ -221,7 +221,7 @@ async function main() {
     const allTab = page.locator('[data-testid=queue-all], .ant-segmented-item', { hasText: '全部' }).first()
     await allTab.waitFor({ timeout: 20000 })   // 队列页刚打开时列表还在加载，先等「全部」出现再点（否则点空、停在「进行中」看不到失败的卷子）
     await allTab.click()
-    const row = page.locator('tr', { hasText: 'g4-2026-fail.pdf' })
+    const row = page.locator('tr', { hasText: 'g4-2026-fail' })
     await row.waitFor({ timeout: 20000 })
     const perr = await row.locator('[data-testid=paper-error]').innerText().catch(() => '')
     await row.locator('.ant-collapse-header').first().click().catch(() => undefined); await sleep(300)
@@ -298,17 +298,13 @@ async function main() {
     await setFilter({ grade: '4' }, '#/report')
     await T('report-page').waitFor()
     const base = reports().length
-    // 老板版
-    mock.resetStats(); mock.quirks = { p3: { echoCodes: true, backtick: true } }
-    const gb = await generate('boss')
-    const boss = reports()[reports().length - 1]
-    check('A2 老板版', '老板版：存库 reader = boss；标题含年级 / 学年 / 版本 / 日期、不含「全部年级」；开头「三句话结论」、再「教研重点与课程卖点」「风险提示」；没有表格', gb.ok && boss.reader === 'boss' && /^# 四年级 2023–2026学年 考情分析报告（老板版）· \d{4}-\d{2}-\d{2}/.test(boss.markdown) && !boss.markdown.includes('全部年级') && boss.markdown.indexOf('## 三句话结论') < boss.markdown.indexOf('## 教研重点与课程卖点') && boss.markdown.indexOf('## 教研重点与课程卖点') < boss.markdown.indexOf('## 风险提示') && !/\|---/.test(boss.markdown) && boss.title === boss.markdown.split('\n')[0].replace(/^# /, ''), boss.title)
-    check('A2 去代码', '模型在正文里写出的内部代码（GR.NOUN.PLURAL、PH_DIFF）被程序去掉；引用外面的反引号也去掉了', !CODE_RE.test(boss.markdown) && !boss.markdown.includes('`'), (boss.markdown.match(CODE_RE) ?? [])[0] ?? '')
-    check('A2 提示词 老板版', 'P3 老板版发给 AI 的 system = docs/prompts/v2 里的老板版 system；同一份证据包（11 个占位符）', p3reqs()[0].system === L.docsPrompt('p3_boss', 'system') && /【题目解释（证据）】/.test(p3reqs()[0].user) && !/\{\{/.test(p3reqs()[0].user))
     // 老师版
-    mock.quirks = { p3: { echoCodes: true, backtick: true } }
+    mock.resetStats(); mock.quirks = { p3: { echoCodes: true, backtick: true } }
     const gt = await generate('teacher')
     const teacher = reports()[reports().length - 1]
+    check('A2 标题', '老师版：标题含年级 / 学年 / 版本 / 日期、不含「全部年级」；标题和正文第一行一致', gt.ok && teacher.reader === 'teacher' && /^# 四年级 2023–2026学年 考情分析报告（老师版）· \d{4}-\d{2}-\d{2}/.test(teacher.markdown) && !teacher.markdown.includes('全部年级') && teacher.title === teacher.markdown.split('\n')[0].replace(/^# /, ''), teacher.title)
+    check('A2 去代码', '模型在正文里写出的内部代码（GR.NOUN.PLURAL、PH_DIFF）被程序去掉；引用外面的反引号也去掉了', !CODE_RE.test(teacher.markdown) && !teacher.markdown.includes('`'), (teacher.markdown.match(CODE_RE) ?? [])[0] ?? '')
+    check('A2 提示词 老师版', 'P3 老师版发给 AI 的 system 写明读者是辅导老师；同一份证据包（占位符都替换掉了）', /【读者：辅导老师】/.test(p3reqs()[0].system) && /【题目解释（证据）】/.test(p3reqs()[0].user) && !/\{\{/.test(p3reqs()[0].user))
 const teacherCards = await waitFor(async () => (await T('report-body').locator('[data-testid=cite-card]').count()) >= 1, 15000)
     // 引用截图集中放在这一段 / 这一条的后面（cite-row），不夹在句子中间
     const teacherRows = await T('report-body').locator('[data-testid=cite-row]').count()
@@ -338,7 +334,7 @@ const teacherCards = await waitFor(async () => (await T('report-body').locator('
     const parent = reports()[reports().length - 1]
     const pw = JSON.parse(parent.warnings_json)
     check('A2 家长版', '家长版：不出现统计词和百分比（含「100% / 出现率 / 分值占比」的句子整句删掉）；写反的 time for 规则整句删掉；正文 ≤ 300 字', gp.ok && parent.reader === 'parent' && !/%|出现率|分值|占比|基线/.test(parent.markdown) && !/It's time for 后接动词/.test(parent.markdown) && pw.some(w => /已从家长版里删掉/.test(w)) && pw.some(w => /统计词或百分比/.test(w)) && parent.markdown.replace(/^#.*\n/, '').replace(/\s/g, '').length <= 300 + 30, parent.markdown.slice(0, 120))
-    check('A2 家长版未核对', '家长版未核对时：「导出 Word / PDF / Markdown」和「复制到微信」都是灰的，页面写明「要先由老师核对」，历史列表标「待老师核对」', (await T('report-export-docx').isDisabled()) && (await T('report-export-pdf').isDisabled()) && (await T('report-export-md').isDisabled()) && (await T('report-copy-wechat').isDisabled()) && (await T('report-needs-confirm').count()) === 1 && /待老师核对/.test(await txt(`report-item-${parent.id}`)))
+    check('A2 家长版未核对', '家长版未核对时：「导出 Word / PDF / Markdown」和「复制到微信」都是灰的，页面写明「要先由老师核对」，历史列表标「待老师核对」', (await menuDisabled('report-export-menu', 'report-export-docx')) && (await menuDisabled('report-export-menu', 'report-export-pdf')) && (await menuDisabled('report-export-menu', 'report-export-md')) && (await menuDisabled('report-export-menu', 'report-copy-wechat')) && (await T('report-needs-confirm').count()) === 1 && /待老师核对/.test(await txt(`report-item-${parent.id}`)))
     const rej = await api(i => window.api.report.copyWechat(i).then(() => 'ok', e => String(e.message)), parent.id)
     const rej2 = await api(i => window.api.report.export(i, 'docx').then(() => 'ok', e => String(e.message)), parent.id)
     check('A2 后端把关', '绕过界面直接调接口也不行：家长版未核对时复制 / 导出都被拒绝（「先点我已核对」）', /我已核对/.test(rej) && /我已核对/.test(rej2), `${rej}｜${rej2}`)
@@ -347,15 +343,15 @@ const teacherCards = await waitFor(async () => (await T('report-body').locator('
       const pc0 = await api(i => window.api.report.parentCard(i, 'copy').then(() => 'ok', e => String(e.message)), parent.id)
       check('A2 家长卡片门槛', '家长版未核对：「生成家长卡片」的保存 / 复制按钮是灰的；绕过界面直接调接口也被拒绝（先点我已核对）', (await T('parent-card-save').isDisabled()) && (await T('parent-card-copy').isDisabled()) && /我已核对/.test(pc0), pc0)
     }
-    await T('report-confirm').click()
+    await menuPick('report-more-menu', 'report-confirm')
     await T('confirm-dialog').waitFor()
     const dlg = await txt('confirm-dialog')
     check('A2 核对确认框', '点「我已核对」弹确认框，写明核对后才能导出 / 复制；列出还标着「未核实」的句子（没有则不列）', /才能导出或复制到微信/.test(dlg))
     // 有「未核实」的句子时，确认键默认禁用：要先把每一句都勾「已确认无误」（或删掉）才能点
     for (const cb of await T('confirm-dialog').locator('[data-testid=verify-ok]').all()) await cb.click()
     await T('confirm-ok').click()
-    await waitFor(async () => !(await T('report-copy-wechat').isDisabled()), 8000)
-    check('A2 核对后', '核对后：标识换成「已由老师核对 · 时间」，导出和复制到微信可用，库里 confirmed_at 有值', (await T('ai-draft-badge').getAttribute('data-confirmed')) === '1' && /已由老师核对/.test(await txt('ai-draft-badge')) && !(await T('report-export-docx').isDisabled()) && withDb(ctx.ud, d => d.prepare('SELECT confirmed_at c FROM reports WHERE id = ?').get(parent.id).c) !== null)
+    await waitFor(async () => !(await menuDisabled('report-export-menu', 'report-copy-wechat')), 8000)
+    check('A2 核对后', '核对后：标识换成「已由老师核对 · 时间」，导出和复制到微信可用，库里 confirmed_at 有值', (await T('ai-draft-badge').getAttribute('data-confirmed')) === '1' && /已由老师核对/.test(await txt('ai-draft-badge')) && !(await menuDisabled('report-export-menu', 'report-export-docx')) && withDb(ctx.ud, d => d.prepare('SELECT confirmed_at c FROM reports WHERE id = ?').get(parent.id).c) !== null)
     {
       // 家长卡片：核对后可用；模板下拉列出家长模板、默认选中默认模板；保存出 1086×1448 的 PNG，复制进剪贴板
       const SHOTS = process.env.EWB_SHOTS_DIR || path.join(root, 'docs/screenshots'); fs.mkdirSync(SHOTS, { recursive: true })
@@ -380,7 +376,7 @@ const teacherCards = await waitFor(async () => (await T('report-body').locator('
       await T('parent-card-actions').scrollIntoViewIfNeeded()
       await ctx.page.screenshot({ path: path.join(SHOTS, 'report-parent-buttons.png') })
       // 问助手：跳到助手，新对话，输入框预填报告编号，不自动发送
-      await T('report-ask-assistant').click()
+      await menuPick('report-more-menu', 'report-ask-assistant')
       await T('assistant-input').waitFor({ timeout: 15000 })
       const pre = await waitFor(async () => { const v = await T('assistant-input').inputValue(); return v.includes(parent.id) ? v : null }, 10000)
       const focused = await waitFor(async () => ctx.page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'assistant-input'), 5000)
@@ -391,7 +387,7 @@ const teacherCards = await waitFor(async () => (await T('report-body').locator('
     }
     // 复制到微信：纯文本
     await ctx.app.evaluate(({ clipboard }) => clipboard.writeText('旧的剪贴板内容'))
-    await T('report-copy-wechat').click()
+    await menuPick('report-export-menu', 'report-copy-wechat')
     await waitFor(async () => (await ctx.app.evaluate(({ clipboard }) => clipboard.readText())) !== '旧的剪贴板内容', 8000)
     const wx = await ctx.app.evaluate(({ clipboard }) => clipboard.readText())
     check('A2 复制到微信', '复制到剪贴板的是纯文本：带换行和序号（1. 2. 3.），没有任何 Markdown 符号（# * > | ` [ ]）、没有〔未核实〕标记；每个要点有英文例句和中文意思', /\n1\. /.test(wx) && /\n2\. /.test(wx) && !/[#*>|`\[\]〔〕]/.test(wx) && /[A-Za-z]{3,}.*（.+）/.test(wx) && wx.endsWith('\n'), wx.slice(0, 160))
@@ -403,7 +399,7 @@ const teacherCards = await waitFor(async () => (await T('report-body').locator('
     const docx = path.join(out, '考情报告.docx')
     fs.writeFileSync(path.join(out, '._考情报告.docx'), 'appledouble')   // 模拟 macOS 在外置盘上生成的元数据文件
     await stubSave(docx)
-    await T('report-export-docx').click()
+    await menuPick('report-export-menu', 'report-export-docx')
     const dw = await waitFor(async () => fs.existsSync(docx) && fs.statSync(docx).size > 1000 && (await T('report-export-result').count()) > 0, 30000)
     const dtext = dw ? (await mammoth.extractRawText({ path: docx })).value : ''
     check('C 导出 Word', '导出 .docx：能被 Word 类软件读回，含标题（年级 / 学年 / 版本 / 日期）、「AI 草稿 · 请老师核对」页脚、表格和引用', dw && /四年级 2023–2026学年 考情分析报告（完整数据版）/.test(dtext) && /AI 草稿 · 请老师核对/.test(dtext) && /样本概览/.test(dtext) && /教学建议/.test(dtext), dtext.slice(0, 80))
@@ -412,7 +408,7 @@ const teacherCards = await waitFor(async () => (await T('report-body').locator('
     const pdf = path.join(out, '考情报告.pdf')
     fs.writeFileSync(path.join(out, '._考情报告.pdf'), 'x')
     await stubSave(pdf)
-    await T('report-export-pdf').click()
+    await menuPick('report-export-menu', 'report-export-pdf')
     const pw2 = await waitFor(async () => fs.existsSync(pdf) && fs.statSync(pdf).size > 1000 && /已导出 PDF/.test(await txt('report-export-result').catch(() => '')), 40000)
     const pinfo = pw2 ? await pdfInfo(pdf) : { text: '' }
     check('C 导出 PDF 提示', '导出 PDF 成功：页面上有明确的「已导出 PDF」提示和路径（体验报告里「PDF 导出没有明显提示」）；PDF 里有「AI 草稿」页脚', pw2 && /AI草稿·请老师核对/.test(pinfo.text.normalize('NFKC').replace(/\s/g, '')), pinfo.text.slice(-80))
@@ -420,7 +416,7 @@ const teacherCards = await waitFor(async () => (await T('report-body').locator('
     const md = path.join(out, '考情报告.md')
     fs.writeFileSync(path.join(out, '._考情报告.md'), 'x'); fs.mkdirSync(path.join(out, '考情报告'), { recursive: true })
     await stubSave(md)
-    await T('report-export-md').click()
+    await menuPick('report-export-menu', 'report-export-md')
     await waitFor(async () => fs.existsSync(md) && /已导出 Markdown/.test(await txt('report-export-result').catch(() => '')), 20000)
     const mdt = fs.readFileSync(md, 'utf8')
     check('A2 导出 Markdown', 'Markdown 里：标题含年级 / 学年 / 版本 / 日期，表格没有代码列，没有反引号，文首有「AI 草稿」说明；引用旁是 ![题目截图…]()', /AI 草稿 · 请老师核对/.test(mdt) && /^# 四年级 2023–2026学年 考情分析报告（完整数据版）/m.test(mdt) && !/\| 代码 \|/.test(mdt) && !mdt.includes('`'))
@@ -429,7 +425,7 @@ const teacherCards = await waitFor(async () => (await T('report-body').locator('
     await T(`report-item-${parent.id}`).click()
     await waitFor(async () => /家长版/.test(await txt('report-title')), 8000)
     const pdocx = path.join(out, '家长版.docx'); await stubSave(pdocx)
-    await T('report-export-docx').click()
+    await menuPick('report-export-menu', 'report-export-docx')
     check('A2 家长版导出', '核对后的家长版可以导出 Word', await waitFor(async () => fs.existsSync(pdocx) && fs.statSync(pdocx).size > 1000, 20000))
     mock.quirks = {}
   }

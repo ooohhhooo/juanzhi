@@ -12,11 +12,10 @@ import { CITATION_RE } from './citation.ts'
 import { MARK_RE } from './factcheck.ts'
 import { asSubject, SUBJECTS } from './subject.ts'
 
-export type ReportReader = 'boss' | 'parent' | 'teacher' | 'full'
-export const READERS: ReportReader[] = ['boss', 'parent', 'teacher', 'full']
-export const READER_LABEL: Record<ReportReader, string> = { boss: '老板版', parent: '家长版', teacher: '老师版', full: '完整数据版' }
+export type ReportReader = 'parent' | 'teacher' | 'full'
+export const READERS: ReportReader[] = ['parent', 'teacher', 'full']
+export const READER_LABEL: Record<ReportReader, string> = { parent: '家长版', teacher: '老师版', full: '完整数据版' }
 export const READER_HINT: Record<ReportReader, string> = {
-  boss: '开头三句话结论，然后是教研重点、课程卖点和风险；不铺表格、不出代码。给老板看。',
   parent: '300 字以内的大白话：孩子要练什么、为什么、在家怎么陪练，每点一个例子。老师核对后可以复制到微信。',
   teacher: '易错题集 + 易错知识点 + 做题方法 + 口诀卡 + 3 道同类变形题（答题卡）+ 学习进步建议。口诀和答题卡可以存成图片发给家长。',
   full: '完整的数据报告：分布、题型、难度、重难点、易错点、年度变化。给运营和教研核对数字用。'
@@ -196,49 +195,6 @@ export function parentBodyLength(md: string): number {
     n += l.replace(/\*\*/g, '').replace(MARK_RE, '').replace(/^\s*\d+[.、)]\s*/, '').replace(/\s+/g, '').length
   }
   return n
-}
-
-// ───────────────────────── 老板版：未核实统一一行 / 分值最高的大类要有交代 ─────────────────────────
-
-/** 老板版里不逐句挂「未核实」标记，统一在「三句话结论」后面放这一行（确认后去掉）。 */
-const BOSS_REVIEW_RE = /^>\s*有\s*\d+\s*处说法还没经老师核对。?\s*$/
-export const bossReviewLine = (n: number): string => `> 有 ${n} 处说法还没经老师核对`
-export const hasBossReviewLine = (md: string): boolean => md.split('\n').some(l => BOSS_REVIEW_RE.test(l.trim()))
-/** 老板版里「没核对的说法」的数量：n = 0 就去掉这一行；已有就改数字；没有就放在「三句话结论」这一节的末尾（下一个 ## 之前） */
-export function setBossReviewLine(md: string, n: number): string {
-  const lines = md.replace(/\r\n/g, '\n').split('\n').filter(l => !BOSS_REVIEW_RE.test(l.trim()))
-  if (n > 0) {
-    const h = lines.findIndex(l => /^##\s*三句话结论/.test(l))
-    let at = lines.length
-    if (h >= 0) { at = lines.findIndex((l, i) => i > h && /^##\s/.test(l)); if (at < 0) at = lines.length }
-    else { const first = lines.findIndex(l => /^##\s/.test(l)); at = first >= 0 ? first : lines.length }
-    // 插在这一节最后一个非空行之后，前后各留一个空行
-    let k = at
-    while (k > 0 && lines[k - 1].trim() === '') k--
-    lines.splice(k, at - k, '', bossReviewLine(n), '')
-  }
-  return lines.join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n+$/, '\n')
-}
-
-/** 「先投 A、B、C 三块」里的 A、B、C（取「三句话结论」第一句） */
-export function bossPicked(md: string): string[] {
-  const sec = /##\s*三句话结论[^\n]*\n([\s\S]*?)(?=\n##\s|$)/.exec(md)?.[1] ?? ''
-  const m = /(?:先投入|优先投入|重点投入|先投|优先投|重点投|押)([^。\n]*?)(?:三块|几块|[，,；;]其他|。|$)/.exec(sec)
-  return m ? m[1].split(/[、，,和及与]/).map(x => x.replace(/[\s*“”"「」]/g, '')).filter(x => x.length >= 2) : []
-}
-const nameKeys = (name: string): string[] => [name, ...name.split(/[与和、及/]/)].map(x => x.trim()).filter(x => x.length >= 2)
-/**
- * 分值最高的大类没进"先投"的三块、「三句话结论」里也没提到它 → 返回一句提示（老板会问"占三成的为什么不投"）。
- * share = 占总分的比例（0–1）；占比太小（< 15%）不查。
- */
-export function topScoreGapWarning(md: string, top: { name: string; share: number } | null | undefined): string | null {
-  if (!top || top.share < 0.15) return null
-  const keys = nameKeys(top.name)
-  const picked = bossPicked(md)
-  if (picked.some(p => keys.some(k => p.includes(k) || k.includes(p)))) return null
-  const sec = /##\s*三句话结论[^\n]*\n([\s\S]*?)(?=\n##\s|$)/.exec(md)?.[1] ?? md
-  if (keys.some(k => sec.includes(k))) return null
-  return `分值最高的「${top.name}」（约占总分 ${Math.round(top.share * 100)}%）没有进"先投"的重点，三句话结论里也没有解释为什么先不投，老板会问；请补半句话（例如"……分值最高，但……先维持现有课程"）或重新生成`
 }
 
 // ───────────────────────── 复制到微信 ─────────────────────────

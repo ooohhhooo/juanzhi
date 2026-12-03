@@ -2,7 +2,7 @@
 const M = require('./m4-lib.cjs')
 const { SPEC, seed } = require('./fixtures-m3.cjs')
 const naive = require('./naive.cjs')
-const { check, sleep, waitFor, withDb, docsPrompt, fs, path, work, SECRET, pageImg, ctx, T, txt, goto, shot, setFilter, api, stubSave, cfgFor, saveCfg, root, clean } = M
+const { check, sleep, waitFor, withDb, docsPrompt, fs, path, work, SECRET, pageImg, ctx, T, txt, menuPick, menuDisabled, goto, shot, setFilter, api, stubSave, cfgFor, saveCfg, root, clean } = M
 const { startMock, open, pdfInfo, isPng, execFileSync, L } = M
 
 const REPORT = '[data-testid=report-page]'
@@ -242,7 +242,7 @@ async function phaseExport() {
   // ── Markdown ──
   const md = path.join(out, '考情报告.md')
   await stubSave(md)
-  await T('report-export-md').click()
+  await menuPick('report-export-menu', 'report-export-md')
   const wrote = await waitFor(async () => fs.existsSync(md), 15000)
   const text = wrote ? fs.readFileSync(md, 'utf8') : ''
   const dir = path.join(out, '考情报告')
@@ -261,13 +261,13 @@ async function phaseExport() {
   check('导出 Markdown', '没有留下指向不存在文件的图片链接；没有字面的 **[… · …]**；表格行完整', !text.includes('不存在的卷') && tableLines.length > 10 && !/\*\*\[/.test(text))
   // 再导一次到同一个路径：旧图被清掉重写，不会混入旧文件
   fs.writeFileSync(path.join(dir, 'q-099.png'), 'stale')
-  await T('report-export-md').click()
+  await menuPick('report-export-menu', 'report-export-md')
   await waitFor(async () => !fs.existsSync(path.join(dir, 'q-099.png')), 10000)
   check('导出 Markdown', '重复导出到同一个位置：上次留下的 q-xxx.png 被清掉，不会混进旧图', !fs.existsSync(path.join(dir, 'q-099.png')) && fs.readdirSync(dir).length === links.length)
   // ── PDF ──
   const pdf = path.join(out, '考情报告.pdf')
   await stubSave(pdf)
-  await T('report-export-pdf').click()
+  await menuPick('report-export-menu', 'report-export-pdf')
   const pwrote = await waitFor(async () => fs.existsSync(pdf) && fs.statSync(pdf).size > 1000, 30000)
   const info = pwrote ? await pdfInfo(pdf) : { pages: 0, text: '' }
   check('导出 PDF', '文件存在、是有效 PDF（%PDF- 开头）、页数 > 0', pwrote && fs.readFileSync(pdf).subarray(0, 5).toString() === '%PDF-' && info.pages > 0, `${info.pages} 页，${pwrote ? fs.statSync(pdf).size : 0} 字节`)
@@ -279,7 +279,7 @@ async function phaseExport() {
   // 取消保存对话框：什么都不写
   await ctx.app.evaluate(({ dialog }) => { dialog.showSaveDialog = async () => ({ canceled: true, filePath: undefined }) })
   const none = path.join(out, '不该出现.pdf')
-  await T('report-export-pdf').click()
+  await menuPick('report-export-menu', 'report-export-pdf')
   await sleep(1200)
   check('导出', '在「另存为」里点取消：没有写任何文件，界面不报错', !fs.existsSync(none) && (await T('report-error').count()) === 0)
 }
@@ -298,9 +298,9 @@ async function phaseReportMulti() {
 
   // ── 连续点三种读者，都能开始 ──
   mock.p3DelayMs = 150
-  for (const r of ['full', 'parent', 'boss']) { await pick(r); await T('report-generate').click() }
+  for (const r of ['full', 'parent', 'teacher']) { await pick(r); await T('report-generate').click() }
   const three = await waitFor(async () => (await jobs().count()) === 3, 8000)
-  check('报告 多份', '生成中可以切换读者再点生成：完整数据版、家长版、老板版连续点，「正在生成」列表有 3 项（各自读者类型）', three && (await jobReaders()) === 'boss,full,parent', await jobReaders())
+  check('报告 多份', '生成中可以切换读者再点生成：完整数据版、家长版、老师版连续点，「正在生成」列表有 3 项（各自读者类型）', three && (await jobReaders()) === 'full,parent,teacher', await jobReaders())
   check('报告 多份', '生成中读者单选和「生成」按钮都没有被禁用', (await T('reader-full').isDisabled()) === false && (await T('report-generate').isDisabled()) === false)
   // 同款不重复
   await T('report-generate').click()
@@ -318,7 +318,7 @@ async function phaseReportMulti() {
   check('报告 多份', '生成中切到别的页面再回来：任务还在（或已完成入库），没有中断也没有丢进度', stillOrDone)
   const allDone = await waitFor(async () => (await jobs().count()) === 0 && rows().length === base + 3, 90000)
   const added = rows().filter(r => !baseIds.has(r.id))
-  check('报告 多份', '三份都生成完成：库里多 3 份（完整数据版、家长版、老板版各一），列表里「正在生成」消失，历史报告列表多 3 项', allDone && added.map(r => r.reader).sort().join(',') === 'boss,full,parent' && (await items().count()) === base + 3, added.map(r => r.reader).join(','))
+  check('报告 多份', '三份都生成完成：库里多 3 份（完整数据版、家长版、老师版各一），列表里「正在生成」消失，历史报告列表多 3 项', allDone && added.map(r => r.reader).sort().join(',') === 'full,parent,teacher' && (await items().count()) === base + 3, added.map(r => r.reader).join(','))
 
   // ── 取消一份不影响其他 ──
   mock.p3DelayMs = 300

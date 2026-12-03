@@ -1,7 +1,7 @@
 // R1 家长版：例句要和要点对上（真实输出里的坏例子做夹具）、术语写法、排版、字数口径。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { fixParent, fixItemExample, stripItemTitle, itemProblems, endWithPeriod, splitParent, matchKp, fixParentJargon, PARENT_GREETING, fixTeacherExamples, softenOverclaims, bossJargon } from '../../src/shared/parent-fix.ts'
+import { fixParent, fixItemExample, stripItemTitle, itemProblems, endWithPeriod, splitParent, matchKp, fixParentJargon, PARENT_GREETING, fixTeacherExamples } from '../../src/shared/parent-fix.ts'
 import { finishReport } from '../../src/main/report/finish.ts'
 import { confirmBlockReason, parentItemCount } from '../../src/shared/report-post.ts'
 import { markdownToWechat } from '../../src/shared/report-post.ts'
@@ -80,23 +80,6 @@ assert.equal(splitParent('各位家长好\n1. 甲\n2. 乙\n不担心').items.len
   assert.ok(r.text.includes('It\'s time for lunch. 到午饭时间了。'), '对得上的不动')
   const r2 = fixTeacherExamples(md.replace('farm、car', 'sheep、shirt'), kps)
   assert.ok(!/fish and fox/.test(r2.text) && /The sheep is big\./.test(r2.text), '换成含有本节词的例句：' + r2.text)
-}
-// ── 老板版：声明「不下难点结论」时正文不能写难点结论；术语 ──
-{
-  const s = softenOverclaims('名词复数 6 道题可能全部易错；介词搭配是本次难点；这类题孩子都容易错。')
-  assert.ok(!/全部易错|是本次难点|都容易错/.test(s.text) && s.changed === 3, s.text)
-  assert.equal(softenOverclaims('不下“难点”结论，只能说这几份卷子里是这样。').changed, 0)
-  // 整句改写：不生成「学生AI 估计容易错的比较多」这样半截替换出来的病句；否定句不动；标点保留
-  const cases = [
-    ['学生都容易错，要重点补。', '学生在 AI 估计里容易错的题偏多。'],
-    ['这两块全部易错，建议先投。', '这两块在 AI 估计里容易错的题偏多。'],
-    ['介词搭配是本次难点；其他一般。', '介词搭配在 AI 估计里容易错的题偏多；其他一般。'],
-    ['- **教研重点**：名词复数 6 道题可能全部易错，应先投。', '- **教研重点**：名词复数 6 道题在 AI 估计里容易错的题偏多。']
-  ]
-  for (const [a, b] of cases) assert.equal(softenOverclaims(a).text, b)
-  assert.equal(softenOverclaims('名词复数不是难点').text, '名词复数不是难点', '否定句不动')
-  assert.ok(!/学生AI|块AI|多题/.test(cases.map(c => softenOverclaims(c[0]).text).join('')))
-  assert.deepEqual(bossJargon('目标学年和基线学年各 1 份，出现率'), ['基线学年', '目标学年', '基线', '出现率'].filter(x => '目标学年和基线学年各 1 份，出现率'.includes(x)))
 }
 
 

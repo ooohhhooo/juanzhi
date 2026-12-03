@@ -161,7 +161,7 @@ function Specimens({ mode }: { mode: Mode }) {
           <span style={{ color: 'var(--ewb-ink-2)' }}>热力格：</span>
           {[0, 0.2, 0.4, 0.6, 0.8, 1].map(r => <HeatCell key={r} rate={r}>{Math.round(r * 10)}</HeatCell>)}
           <span style={{ marginLeft: 16, color: 'var(--ewb-ink-2)' }}>读者：</span>
-          <ReaderTag reader="boss" /><ReaderTag reader="parent" /><ReaderTag reader="teacher" /><ReaderTag reader="full" />
+          <ReaderTag reader="parent" /><ReaderTag reader="teacher" /><ReaderTag reader="full" />
         </div>
       </Panel>
 

@@ -46,9 +46,8 @@ export function HeatCell({ rate, children }: { rate: number; children: React.Rea
   return <span className="ewb-heat" style={{ background: `color-mix(in srgb, var(--ewb-primary) ${pct}%, var(--ewb-page))` }}>{children}</span>
 }
 
-export type Reader = 'boss' | 'parent' | 'teacher' | 'full'
+export type Reader = 'parent' | 'teacher' | 'full'
 const READERS: Record<Reader, { label: string; cat: CategoryKey }> = {
-  boss: { label: '给老板', cat: 'writing' },
   parent: { label: '给家长', cat: 'vocab' },
   teacher: { label: '给老师', cat: 'communication' },
   full: { label: '完整数据', cat: 'grammar' }

@@ -1,5 +1,5 @@
 /**
- * 内部代码（GR.NOUN.PLURAL、PH_DIFF、RD.INFER.OPINION）不能出现在老师、老板、家长看得到的任何地方（M6 验收返工 R4）。
+ * 内部代码（GR.NOUN.PLURAL、PH_DIFF、RD.INFER.OPINION）不能出现在老师、家长看得到的任何地方（M6 验收返工 R4）。
  * 这里是「数据层」的统一出口：界面上每一处显示知识点名的地方都应该过 safeKpName / safeText；主进程返回给界面的名称、AI 给的建议文字也都先过这里。
  * 纯函数，不依赖 electron，单测直接加载。
  */

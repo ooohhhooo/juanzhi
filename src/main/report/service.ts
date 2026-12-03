@@ -2,7 +2,7 @@
  * P3 考情分析报告：按当前全局筛选取本地统计 → 填占位符 → 流式调用模型 → 校验引用 → 存库（reports 表，每次生成一条，保留历史）。
  * 模型不算数：所有数字、样本题、引用 token 都是程序先算好填进提示词的。
  *
- * M6：四个读者版本（老板版 / 家长版 / 老师版 / 完整数据版）共用同一份证据包，各有各的提示词（p3_boss / p3_parent / p3_teacher / p3_report）；
+ * M6：三个读者版本（家长版 / 老师版 / 完整数据版）共用同一份证据包，各有各的提示词（p3_parent / p3_teacher / p3_report）；
  * 输出后程序收尾：去内部代码、去引用外多余的反引号、写标题（年级 / 学期 / 学年 / 日期）、补样本提示、事实核对（规则句对证据，对不上标「未核实」）；
  * 家长版再删掉含统计词的句子，且必须由使用者点「我已核对」后才能导出 / 复制。
  *
@@ -27,7 +27,7 @@ import { pruneReportHistory } from './history-prune'
 import { stripUnknownCitations } from '../../shared/citation'
 import type { CitationRef } from '../../shared/citation'
 import { stripMarks } from '../../shared/factcheck'
-import { confirmBlockReason, fixBackticks, markdownToWechat, setBossReviewLine, hasBossReviewLine, reportTitle, stripInternalCodes, unacknowledgedSentences, READER_LABEL } from '../../shared/report-post'
+import { confirmBlockReason, fixBackticks, markdownToWechat, reportTitle, stripInternalCodes, unacknowledgedSentences, READER_LABEL } from '../../shared/report-post'
 import { dropReportSentence, finishReport, refreshVerifyWarnings } from './finish'
 import { ensureSampleWarning } from '../stats/p3'
 import type { ReportReader } from '../../shared/report-post'
@@ -36,7 +36,7 @@ import { selectedCount } from '../stats/core'
 import type { StatsFilter } from '../stats/filter'
 import { cacheKeys, fillTemplate, normalizeFilter, reusableCheck, templateSig, describeFilter } from '../stats/p2'
 import type { CheckRecord } from '../stats/p2'
-import { bossSampleLine, buildP3Input } from '../stats/p3'
+import { buildP3Input } from '../stats/p3'
 import { collectP3Source } from '../stats/p3-collect'
 import type { P3Input, P3Source } from '../stats/p3'
 import type { ChunkEvent, GenerateResult } from '../stats/analysis'
@@ -55,7 +55,7 @@ const KIND = 'report'
 const MAX_HISTORY = 100
 
 /** 读者 → 提示词 id（完整数据版沿用 p3_report） */
-export const PROMPT_OF: Record<ReportReader, PromptId> = { boss: 'p3_boss', parent: 'p3_parent', teacher: 'p3_teacher', full: 'p3_report' }
+export const PROMPT_OF: Record<ReportReader, PromptId> = { parent: 'p3_parent', teacher: 'p3_teacher', full: 'p3_report' }
 export interface PreparedReport {
   /** 学科（取自筛选条件，缺省英语）：选提示词、核对办法、家长版问候都按它 */
   subject: SubjectId
@@ -132,7 +132,7 @@ export interface ReportItem {
   model: string | null
   filter: StatsFilter
   filterDesc: string
-  /** 读者版本：boss 老板版 / parent 家长版 / teacher 老师版 / full 完整数据版（M6 之前的报告都是 full） */
+  /** 读者版本：parent 家长版 / teacher 老师版 / full 完整数据版（M6 之前的报告都是 full） */
   reader: ReportReader
   readerLabel: string
   status: 'fresh' | 'stale'
@@ -202,14 +202,6 @@ function visibleSampleWarning(markdown: string, warning: string | null): string 
   return ensureSampleWarning(markdown, warning).inserted ? warning : null
 }
 
-/** 分值最高的大类（一级知识点里占总分比例最高的那个）：老板版检查它有没有交代 */
-function topScoreOf(src: { dist: { nodes: Array<{ level: number; name: string; scoreShare: number | null; papers: number }> } }): { name: string; share: number } | null {
-  const l1 = src.dist.nodes.filter(n => n.level === 1 && n.papers > 0 && (n.scoreShare ?? 0) > 0)
-  if (!l1.length) return null
-  const t = l1.reduce((a, b) => ((b.scoreShare ?? 0) > (a.scoreShare ?? 0) ? b : a))
-  return { name: t.name, share: t.scoreShare ?? 0 }
-}
-
 /** 家长版问候里的考试类型：筛选里指定了就用它，否则范围里只有一种考试类型就用它，混了几种就不写 */
 function examLabelOf(p: { src: { filter: { exam_type?: string }; examTypes?: string[] } }): string | null {
   if (p.src.filter.exam_type) return p.src.filter.exam_type
@@ -219,7 +211,7 @@ function examLabelOf(p: { src: { filter: { exam_type?: string }; examTypes?: str
 
 const parseJson = <T,>(s: string | null | undefined, fb: T): T => { try { return s ? JSON.parse(s) : fb } catch { return fb } }
 const parseFilter = (s: string | null): StatsFilter => parseJson<StatsFilter>(s, {})
-const readerOf = (row: any): ReportReader => (['boss', 'parent', 'teacher', 'full'].includes(row.reader) ? row.reader : 'full')
+const readerOf = (row: any): ReportReader => (['parent', 'teacher', 'full'].includes(row.reader) ? row.reader : 'full')
 
 function refreshRefs(refs: CitationRef[]): ReportDetail['refs'] {
   const db = getDb()
@@ -351,8 +343,7 @@ export function confirmReport(id: string, acknowledged: string[] = []): boolean 
   }
   const ok = new Set(acknowledged)
   const marked = rep.unverified.map(u => (u.kind === 'unverified' && ok.has(u.sentence) ? { ...u, acknowledged: true } : u))
-  // 老板版确认之后，「有 N 处说法还没经老师核对」那一行就去掉
-  const md = rep.reader === 'boss' && hasBossReviewLine(rep.markdown) ? setBossReviewLine(rep.markdown, 0) : rep.markdown
+  const md = rep.markdown
   const r = getDb().prepare("UPDATE reports SET confirmed_at = datetime('now','localtime'), verify_json = ?, markdown = ? WHERE id = ? AND kind = ? AND confirmed_at IS NULL").run(JSON.stringify(marked), md, id, KIND)
   if (r.changes > 0) notifyDataChanged('reports')
   return true
@@ -477,7 +468,7 @@ export function assertExportable(report: Pick<ReportDetail, 'reader' | 'confirme
 }
 
 /**
- * 导出用的正文：家长版经老师核对后，「未核实」标记去掉（老师确认过了，不该让家长看到）；老师版 / 老板版 / 完整数据版保留标记（读者是内部人，要看到哪句没核实）。
+ * 导出用的正文：家长版经老师核对后，「未核实」标记去掉（老师确认过了，不该让家长看到）；老师版 / 完整数据版保留标记（读者是内部人，要看到哪句没核实）。
  * 复制到微信和导出 Word / PDF / Markdown 都用它，两个出口口径一致。
  */
 export function exportableMarkdown(report: Pick<ReportDetail, 'reader' | 'markdown'>): string {
@@ -570,9 +561,7 @@ export async function generateReport(filter: StatsFilter, reader: ReportReader, 
       subject: p.subject,
       evidenceKps: (p.src.evidence?.kps ?? []).map(k => ({ code: k.code, name: k.name, plain: k.plain, example_en: k.example_en, example_zh: k.example_zh, hint_words: k.hint_words })),
       papers: Number(p.input.placeholders.PAPER_COUNT) || 0,
-      topScore: topScoreOf(p.src),
-      examLabel: examLabelOf(p),
-      bossLine: bossSampleLine(Number(p.input.placeholders.PAPER_COUNT) || 0, p.input.placeholders.YEARS, warn)
+      examLabel: examLabelOf(p)
     })
     if (r.fellBackTo) fin.warnings.push(limitFallbackNotice(r.fellBackTo))
     const id = crypto.randomUUID()

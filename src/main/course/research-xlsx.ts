@@ -7,6 +7,7 @@ import { MAX_AI_LESSONS } from './research-ai.ts'
 import { buildXlsx } from '../analysis/report/export-xlsx.ts'
 import type { XCell, XRow, XSheet } from '../analysis/report/export-xlsx.ts'
 import { formatLoc, formatLocs, locItem } from '../../shared/tb-loc.ts'
+import { plainEvidence } from '../../shared/plain-evidence.ts'
 import { ADVICE_LABEL, adviceCell } from './research-table.ts'
 import type { ExampleQ, RKp, RLesson, ResearchTable, TbLoc, UnitRef } from './research-table.ts'
 
@@ -19,14 +20,14 @@ export const lessonTitleOf = (l: Pick<RLesson, 'levelName' | 'label'>): string =
 export const locText = (l: TbLoc): string => formatLoc(l)
 /** 校内约占几分（每份卷子平均，题目分值按主知识点算）+ 几份卷子考过 */
 export const schoolCell = (k: RKp, hasScores = true): string => k.papers === 0 ? '范围内没有考到' : `${hasScores && k.avgScore > 0 ? `校内约占 ${k.avgScore} 分 · ` : ''}${k.papers}/${k.paperTotal} 份卷子考过 · 共 ${k.questions} 题${k.frequent ? ' · 常考' : ''}${k.errorCount ? ` · 易错 ${k.errorCount} 题` : ''}`
-/** 匹配把握：老师看得懂的文字，括号里保留 0–100 的分数；下面一行是依据 */
-export const matchCell = (k: RKp): string => `${k.matchLabel}（${k.matchScore}）${k.evidence ? `\n${k.evidence}` : ''}`
+/** 匹配把握：老师看得懂的文字；下面一行是依据（白话） */
+export const matchCell = (k: RKp): string => `${k.matchLabel}${k.evidence ? `\n${plainEvidence(k.evidence)}` : ''}`
 /** 这节课对应的教材单元：每行一个，写明很像 / 有点像和依据；只是按目录概括的单元标「按目录」 */
-export const unitsCell = (l: RLesson, hasBooks: boolean): string => !hasBooks ? '' : l.units.length ? l.units.map((u: UnitRef) => `${u.edition}  ${locItem(u)}（${u.similarity}（${u.score}）${u.byCatalog ? '，按目录' : ''}${u.byBook ? '，课本原文' : ''}）\n  依据：${u.evidence}`).join('\n') : '没有找到足够像的单元'
+export const unitsCell = (l: RLesson, hasBooks: boolean): string => !hasBooks ? '' : l.units.length ? l.units.map((u: UnitRef) => `${u.edition}  ${locItem(u)}（${u.similarity}${u.byCatalog ? '，按目录' : ''}${u.byBook ? '，课本原文' : ''}）\n  依据：${plainEvidence(u.evidence)}`).join('\n') : '没有找到足够像的单元'
 export function exampleText(e: ExampleQ, i: number): string {
   const stem = e.stem.replace(/\s+/g, ' ').trim().slice(0, 300)
   const opts = e.options.map(o => String(o).replace(/\s+/g, ' ').trim()).filter(Boolean)
-  return [`${i + 1}.《${e.paperTitle}》第 ${e.no} 题${e.errorProne ? '【易错】' : ''}`, stem, ...opts, e.answer ? `答案：${e.answer}` : '', e.why ? `（挂在这节课下的原因：${e.why}）` : ''].filter(Boolean).join('\n')
+  return [`${i + 1}.《${e.paperTitle}》第 ${e.no} 题${e.errorProne ? '【易错】' : ''}`, stem, ...opts, e.answer ? `答案：${e.answer}` : '', e.why ? `（为什么放在这节课下：${plainEvidence(e.why)}）` : ''].filter(Boolean).join('\n')
 }
 export const examplesCell = (k: RKp): string => k.examples.length ? k.examples.map(exampleText).join('\n\n') : ''
 export const tbCell = (k: RKp, hasBooks: boolean): string => !hasBooks ? '' : k.locs.length ? formatLocs(k.locs) : '教材里没有找到'

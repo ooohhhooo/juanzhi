@@ -35,7 +35,7 @@ async function main() {
   // ── 1. 空状态 + 推荐问题 + 默认「先出计划」模式 ──
   check('空状态', '大标题「今天要做什么？」、数据只在本机的说明、4 张推荐问题卡片（运营）', /今天要做什么/.test(await txt('assistant-empty')) && /不会发给 AI/.test(await txt('assistant-empty')) && (await ctx.page.locator('[data-testid^=assistant-suggest-]').count()) === 4)
   check('输入框', '输入框是一张卡片：上面输入区（占位提示）、下面一行：＋、审批标签、运行模式标签、模型与思考强度按钮、发送', /描述你要分析什么/.test(await T('assistant-input').getAttribute('placeholder')) && (await count('assistant-plus')) === 1 && (await count('assistant-approval-tag')) === 1 && (await count('assistant-mode')) === 1 && (await count('assistant-model-btn')) === 1 && (await count('assistant-send')) === 1)
-  check('模式', '运行模式默认「先出计划」；审批默认「只问对外发送」；模型按钮显示「模型名 · 自动」', /先出计划/.test(await txt('assistant-mode')) && /只问对外发送/.test(await txt('assistant-approval-tag')) && /mock-text-model · 自动/.test(await txt('assistant-model-btn')))
+  check('模式', '运行模式默认「先出计划」；审批默认「只问对外发送」；设置按钮显示「思考方式 · 自动」、不显示模型名', /先出计划/.test(await txt('assistant-mode')) && /只问对外发送/.test(await txt('assistant-approval-tag')) && /思考方式 · 自动/.test(await txt('assistant-model-btn')) && !/mock-/.test(await txt('assistant-model-btn')))
   await shot('assistant-composer')
   // 「＋」菜单
   await T('assistant-plus').click()
@@ -64,7 +64,7 @@ async function main() {
   // 推荐问题现在面向数据分析；这里走学情周报剧本（试卷数据），直接输入
   await typeAndSend('帮我做一份学情周报')
   check('先出计划', '先出现计划清单，然后暂停：显示「按这个做 / 修改计划」，还没有跑查询工具', await waitFor(async () => (await count('assistant-plan-go')) === 1, 20000) && (await count('assistant-plan')) === 1 && (await T('assistant-plan-item').count()) === 3 && (await count('assistant-tool')) === 0)
-  check('先出计划', '暂停期间只有「写计划」那一次请求；停止按钮可用，用量条显示第 1 轮和 token', (await count('assistant-stop')) === 1 && /第 1 轮/.test(await txt('assistant-meter')) && /token/.test(await txt('assistant-meter')))
+  check('先出计划', '暂停期间只有「写计划」那一次请求；停止按钮可用，顶栏不显示「第 N 轮」和 token', (await count('assistant-stop')) === 1 && !/第 \d+ 轮|token/i.test(await txt('assistant-meter')))
   const reqsBefore = mock.agentRequests.length
   check('先出计划', '计划阶段发给模型的工具清单里没有 kp_questions / course_for_kp（程序层面禁用，不靠提示词）', !firstAgentReq().toolNames.includes('kp_questions') && firstAgentReq().toolNames.includes('update_plan') && firstAgentReq().toolNames.includes('stats_overview'), firstAgentReq().toolNames.join(','))
   await shot('assistant-plan-review')

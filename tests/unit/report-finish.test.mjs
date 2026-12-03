@@ -31,7 +31,6 @@ assert.equal(dropLeadingH1('\n# 全部年级 考情分析报告\n> 说明\n正�
 // 缺最后一节 → 提示；自定义提示词不检查
 assert.ok(finishReport({ ...base, raw: '## 样本概览\n…' }).warnings.some(w => /最后一节「教学建议」/.test(w)))
 assert.equal(finishReport({ ...base, usedDefaultPrompt: false, raw: '## 样本概览\n…' }).warnings.length, 0)
-assert.ok(finishReport({ ...base, reader: 'boss', raw: '## 三句话结论\n1. x' }).warnings.some(w => /「风险提示」/.test(w)))
 
 // ── 事实核对：time for / time to 写反 → 矛盾；写对的不报；证据里没有的规则 → 未核实 ──
 {
@@ -108,36 +107,15 @@ assert.ok(finishReport({ ...base, reader: 'boss', raw: '## 三句话结论\n1. x
 }
 
 
-// ── 老板版：不逐句挂「未核实」，统一在三句话结论后面一行；删句后数量跟着变，清零就去掉；确认后去掉 ──
+// ── 老师版逐句挂「未核实」；删掉一句后清单跟着少一条 ──
 {
-  const B = { ...base, reader: 'boss', bossLine: '基于 2 份卷子（2024–2025、2025–2026 学年），仅作方向参考。' }
-  const raw = ['## 三句话结论', '1. 基于 2 份卷子，下学期教研先投名词复数、介词搭配、购物三块，其他先不动。', '2. 这三块两份卷子都考了。', '3. 还要补卷子。', '',
-    '## 教研重点与课程卖点', '- **教研重点**：名词复数（tomatoes）：tomato 的复数加 es；sheep 的复数要加 s。', '- **课程卖点**：做专项练习（现在能说）。', '', '## 风险提示', '1. 补卷子。', '2. 校对。', '3. 先不宣传。'].join('\n')
-  const r = finishReport({ ...B, raw })
-  assert.ok(r.unverified.length >= 1, '清单仍在（核对框要用）：' + JSON.stringify(r.unverified))
-  assert.ok(!r.text.includes('〔未核实〕') && !r.text.includes('〔与题目解释矛盾'), '老板版正文不逐句挂标记：\n' + r.text)
-  const line = `> 有 ${r.unverified.length} 处说法还没经老师核对`
-  assert.ok(r.text.includes(line), r.text)
-  const lines = r.text.split('\n')
-  const at = lines.indexOf(line), h2 = lines.findIndex(l => /^## 教研重点/.test(l))
-  assert.ok(at > lines.findIndex(l => /^## 三句话结论/.test(l)) && at < h2, '放在三句话结论这一节的末尾')
-  assert.equal(lines.filter(l => l.includes('还没经老师核对')).length, 1)
-  // 老师版 / 完整版照旧逐句标注
-  const t = finishReport({ ...base, reader: 'teacher', raw: '## 易错点\n- tomato 的复数加 es；sheep 的复数要加 s。\n\n## 备课建议\n1. 练。' })
-  assert.ok(/〔(未核实|与题目解释矛盾)/.test(t.text) && !t.text.includes('还没经老师核对'))
-  // 删掉一句 → 数量跟着变；全部删完 → 这一行去掉
+  const raw = '## 易错点\n- tomato 的复数加 es；sheep 的复数要加 s。\n\n## 备课建议\n1. 练。'
+  const r = finishReport({ ...base, reader: 'teacher', raw })
+  assert.ok(r.unverified.length >= 1, '清单在（核对框要用）：' + JSON.stringify(r.unverified))
+  assert.ok(/〔(未核实|与题目解释矛盾)/.test(r.text) && !r.text.includes('还没经老师核对'))
   const u0 = r.unverified[0]
   const d = dropReportSentence(r.text, r.unverified, u0.sentence)
   assert.ok(d, '能删')
-  if (d.unverified.length) assert.ok(d.markdown.includes(`有 ${d.unverified.length} 处说法还没经老师核对`))
-  else assert.ok(!d.markdown.includes('还没经老师核对'), '清单空了就没有这一行')
-}
-
-// 老板版：分值最高的大类没进重点、结论里也没提 → warnings 里提示一句
-{
-  const raw = '## 三句话结论\n1. 下学期教研先投名词复数、介词搭配、购物三块，其他先不动。\n2. 这三块两份卷子都考了。\n3. 还要补卷子。\n\n## 风险提示\n1. a\n2. b\n3. c'
-  const B = { ...base, reader: 'boss', bossLine: '基于 2 份卷子。' }
-  assert.ok(finishReport({ ...B, raw, topScore: { name: '写作与书面表达', share: 0.3 } }).warnings.some(w => /分值最高的「写作与书面表达」/.test(w)))
-  assert.ok(!finishReport({ ...B, raw }).warnings.some(w => /分值最高/.test(w)))
+  assert.equal(d.unverified.length, r.unverified.length - 1)
 }
 console.log('report-finish.test ✓')

@@ -32,7 +32,7 @@ import JSZip from 'jszip'
 // ── 迁移 v10 ──
 {
   const { db, version } = newDb()
-  assert.equal(version, 18)
+  assert.equal(version, 19)
   const cols = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name)
   for (const c of ['plain', 'example_en', 'example_zh', 'hint_words']) assert.ok(cols('kps').includes(c), `kps.${c}`)
   for (const c of ['error_detail', 'similar_to', 'similar_ratio', 'similar_state']) assert.ok(cols('papers').includes(c), `papers.${c}`)
@@ -73,7 +73,7 @@ import JSZip from 'jszip'
   const b = id => JSON.parse(db.prepare('SELECT bbox_json b FROM questions WHERE id = ?').get(id).b)
   assert.ok(Math.abs(b('q16')[0] + b('q16')[2] - 0.404) < 0.0011, '第 16 题右边缩回到第 17 题前面'); assert.deepEqual(b('q17'), [0.412, 0.677, 0.274, 0.026]); assert.deepEqual(b('qm'), [0.05, 0.677, 0.4, 0.026], '手工框不动')
   assert.equal(db.prepare("SELECT bbox_json b FROM questions WHERE id = 'qbad'").get().b, '不是json', '坏数据原样保留')
-  assert.equal(db.prepare("SELECT markdown m, reader r FROM reports WHERE id = 'old'").get().r, 'full'); assert.equal(db.prepare('PRAGMA user_version').get().user_version, 18)
+  assert.equal(db.prepare("SELECT markdown m, reader r FROM reports WHERE id = 'old'").get().r, 'full'); assert.equal(db.prepare('PRAGMA user_version').get().user_version, 19)
 }
 
 // ── 知识点编辑器：白话 / 例句 / 例词可填可清，字符规则同名称和说明 ──
@@ -134,9 +134,9 @@ import JSZip from 'jszip'
 {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
   const md = ['# 标题', '> 说明：AI 草稿〔未核实〕', '## 易错点', '- **名词复数**：tomato 的复数加 -es', '1. 第一条', '| 名称 | 份数 |', '|---|---|', '| 名词复数 | 3/3 |', '引用 [2025卷 · 7] 结束 <script>x</script> & "q"'].join('\n')
-  const buf = await buildDocx({ title: '四年级 考情分析报告（老板版）· 2026-10-26', markdown: md, images: new Map([['[2025卷 · 7]', { png, width: 300, height: 60 }]]), footer: 'AI 草稿 · 请老师核对后再使用' })
+  const buf = await buildDocx({ title: '四年级 考情分析报告（老师版）· 2026-10-26', markdown: md, images: new Map([['[2025卷 · 7]', { png, width: 300, height: 60 }]]), footer: 'AI 草稿 · 请老师核对后再使用' })
   const text = (await mammoth.extractRawText({ buffer: buf })).value
-  for (const s of ['四年级 考情分析报告（老板版）', '易错点', '名词复数', 'tomato 的复数加 -es', '第一条', '3/3', '[2025卷 · 7]', '<script>x</script>', 'AI 草稿 · 请老师核对']) assert.ok(text.includes(s), `docx 里要有「${s}」：\n${text}`)
+  for (const s of ['四年级 考情分析报告（老师版）', '易错点', '名词复数', 'tomato 的复数加 -es', '第一条', '3/3', '[2025卷 · 7]', '<script>x</script>', 'AI 草稿 · 请老师核对']) assert.ok(text.includes(s), `docx 里要有「${s}」：\n${text}`)
   assert.equal((text.match(/四年级 考情分析报告/g) ?? []).length, 1, '文档标题不重复写（正文第一行的一级标题略过）')
   const z = await JSZip.loadAsync(buf)
   assert.ok(z.file('word/media/image1.png') && z.file('word/document.xml') && z.file('[Content_Types].xml'))

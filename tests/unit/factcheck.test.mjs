@@ -181,7 +181,7 @@ assert.deepEqual(splitSentences('## 标题\n第一句话。第二句话；第三
   const withRef = checkRules(`把“购物”和“特殊疑问句”合并复习 How much 句型：结合 ${REFS} 做对比练习。`, EV3)
   for (const f of withRef) assert.ok(!/、\s*、|结合\s+、|\s{2,}/.test(f.sentence), `核对条里的句子不能是断的：「${f.sentence}」`)
   assert.ok(splitSentences(`结合 ${REFS} 做对比练习`).every(x => !/、\s*做|\s、/.test(x)))
-  // 口径一致：「用 are / 用 is」这种说法在每个版本里都算规则句（以前没有「规则的口气」词，老板版里同一说法没被核对）
+  // 口径一致：「用 are / 用 is」这种说法在每个版本里都算规则句（以前没有「规则的口气」词）
   assert.equal(isRuleSentence('都容易在 shoes 用 are、this skirt 用 is 上丢分'), true)
   assert.equal(checkRules('都容易在 shoes 用 are、this skirt 用 is 上丢分', ['别的证据 time for + 名词']).length, 1, '证据里没有这条 → 标未核实（和老师版同一个结论）')
   assert.deepEqual(checkRules('都容易在 shoes 用 are、this skirt 用 is 上丢分', EV3), [])

@@ -115,7 +115,7 @@ const api = {
     list: (subject?: string): Promise<any[]> => ipcRenderer.invoke('report:list', subject),
     get: (id: string): Promise<any> => ipcRenderer.invoke('report:get', id),
     preview: (filter?: Record<string, unknown>, reader?: string): Promise<any> => ipcRenderer.invoke('report:preview', filter, reader),
-    // 流式增量走 ai:chunk（只发给发起请求的窗口）；取消用 ai.cancel(requestId)。reader：boss / parent / teacher / full（默认 full）
+    // 流式增量走 ai:chunk（只发给发起请求的窗口）；取消用 ai.cancel(requestId)。reader：parent / teacher / full（默认 full）
     generate: (filter: Record<string, unknown> | undefined, requestId: string, reader?: string, options?: Record<string, unknown>): Promise<any> => ipcRenderer.invoke('report:generate', filter, requestId, reader, options),
     retryPart: (id: string, part: string, requestId: string): Promise<any> => ipcRenderer.invoke('report:retryPart', id, part, requestId),
     variantTick: (id: string, variantId: string, ok: boolean): Promise<any> => ipcRenderer.invoke('report:variantTick', id, variantId, ok),

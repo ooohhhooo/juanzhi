@@ -47,13 +47,13 @@ assert.equal(fixBackticks('```\n`留着`\n```\n`去掉`'), '```\n`留着`\n```\n
 }
 // ── 标题 ──
 {
-  const base = { grades: ['4'], semesters: ['下'], examTypes: ['期末'], years: [2024, 2025], reader: 'boss', date: '2026-10-26', filter: {} }
-  assert.equal(reportTitle(base), '四年级 下学期 2024–2026学年 期末 考情分析报告（老板版）· 2026-10-26')
+  const base = { grades: ['4'], semesters: ['下'], examTypes: ['期末'], years: [2024, 2025], reader: 'teacher', date: '2026-10-26', filter: {} }
+  assert.equal(reportTitle(base), '四年级 下学期 2024–2026学年 期末 考情分析报告（老师版）· 2026-10-26')
   assert.equal(reportTitle({ ...base, grades: ['4', '5'], semesters: ['上', '下'], examTypes: ['期中', '期末'], years: [2025], reader: 'parent' }), '四、五年级 2025-2026学年 考情分析报告（家长版）· 2026-10-26')
   assert.ok(!reportTitle({ ...base, grades: ['4'], filter: {} }).includes('全部年级'))
   assert.equal(reportTitle({ ...base, grades: ['1', '2', '3', '4', '5', '6'], reader: 'full', filter: { sample: true } }).startsWith('示例数据 全部年级'), true)
-  assert.equal(reportTitle({ ...base, grades: [], filter: { grade: '4', semester: '上', exam_type: '期中' } }), '四年级 上学期 2024–2026学年 期中 考情分析报告（老板版）· 2026-10-26')
-  assert.deepEqual(Object.values(READER_LABEL), ['老板版', '家长版', '老师版', '完整数据版'])
+  assert.equal(reportTitle({ ...base, grades: [], filter: { grade: '4', semester: '上', exam_type: '期中' } }), '四年级 上学期 2024–2026学年 期中 考情分析报告（老师版）· 2026-10-26')
+  assert.deepEqual(Object.values(READER_LABEL), ['家长版', '老师版', '完整数据版'])
 }
 // ── 能不能核对 / 复制 / 导出（P2-1）──
 {
@@ -74,7 +74,7 @@ assert.equal(fixBackticks('```\n`留着`\n```\n`去掉`'), '```\n`留着`\n```\n
 {
   const md = '# 标题\n\n1. tomato 的复数加 -es〔未核实〕。\n2. 另一句。'
   assert.ok(!markdownToWechat(md).includes('〔'), '默认（家长版）去掉标记')
-  assert.ok(markdownToWechat(md, { keepMarks: true }).includes('〔未核实〕'), '老师版 / 老板版 / 完整版保留标记')
+  assert.ok(markdownToWechat(md, { keepMarks: true }).includes('〔未核实〕'), '老师版 / 完整版保留标记')
 }
 
 // ── 家长版「我已核对」：每句「未核实」的话要么已删掉，要么在老师确认的列表里 ──
@@ -88,10 +88,10 @@ assert.equal(fixBackticks('```\n`留着`\n```\n`去掉`'), '```\n`留着`\n```\n
   assert.deepEqual(unacknowledgedSentences({ reader: 'parent', unverified: un }, ['随便一句']), ['a 句', 'b 句'], '列表里不是清单里的句子不算数')
 }
 
-// ── R3 复制到微信：嵌套列表的小标题不编号，子项各自从 1 起（真实老板版的写法）──
+// ── R3 复制到微信：嵌套列表的小标题不编号，子项各自从 1 起（真实报告里的写法）──
 {
-  const boss = ['## 教研重点与课程卖点', '- **教研重点**：', ' - **名词复数**：两份卷子都考。', ' - **介词固定搭配**：重点记 time for。', '- **课程卖点**：', ' - 课程可以做小陷阱短练。', ' - 课程可以串起连词成句。', '', '## 风险提示', '- 样本只有 2 份。', '- 易错点是 AI 估计。'].join('\n')
-  const w = markdownToWechat(boss)
+  const nested = ['## 教研重点与课程卖点', '- **教研重点**：', ' - **名词复数**：两份卷子都考。', ' - **介词固定搭配**：重点记 time for。', '- **课程卖点**：', ' - 课程可以做小陷阱短练。', ' - 课程可以串起连词成句。', '', '## 风险提示', '- 样本只有 2 份。', '- 易错点是 AI 估计。'].join('\n')
+  const w = markdownToWechat(nested)
   assert.ok(!/^1\. 教研重点/m.test(w) && /^教研重点：$/m.test(w) && /^课程卖点：$/m.test(w), w)
   assert.ok(/教研重点：\n\n1\. 名词复数：两份卷子都考。\n2\. 介词固定搭配/.test(w), w)
   assert.ok(/课程卖点：\n\n1\. 课程可以做小陷阱短练。\n2\. 课程可以串起连词成句。/.test(w), '子项重新从 1 编')
@@ -99,30 +99,5 @@ assert.equal(fixBackticks('```\n`留着`\n```\n`去掉`'), '```\n`留着`\n```\n
   assert.ok(markdownToWechat('1. 甲\n2. 乙', { spaced: true }).includes('1. 甲\n\n2. 乙'))
 }
 
-
-// ── 老板版：「还没核对」统一一行 / 分值最高的大类要有交代 ──
-{
-  const md = '# 标题\n\n> 基于 2 份卷子。\n\n## 三句话结论\n1. 先投名词复数、介词固定搭配、购物交际三块，其他先不动。\n2. 这三块两份卷子都考了。\n3. 还要补卷子。\n\n## 教研重点\n- 写作占三成。\n'
-  const a = RP.setBossReviewLine(md, 2)
-  assert.ok(a.includes('> 有 2 处说法还没经老师核对'))
-  assert.ok(a.indexOf('还没经老师核对') < a.indexOf('## 教研重点') && a.indexOf('还没经老师核对') > a.indexOf('3. 还要补卷子'))
-  assert.equal((RP.setBossReviewLine(a, 1).match(/还没经老师核对/g) || []).length, 1, '改数字不重复')
-  assert.ok(RP.setBossReviewLine(a, 1).includes('有 1 处'))
-  assert.equal(RP.setBossReviewLine(a, 0), md.replace(/\n+$/, '\n'), '清零就恢复原样')
-  assert.ok(RP.hasBossReviewLine(a) && !RP.hasBossReviewLine(md))
-  assert.deepEqual(RP.bossPicked(md), ['名词复数', '介词固定搭配', '购物交际'])
-  assert.deepEqual(RP.bossPicked('## 三句话结论\n1. 基于 2 份卷子，建议优先投入名词复数、介词固定搭配两块，其他不动。'), ['名词复数', '介词固定搭配两块'], '换个说法也认得出；“两块”粘在名称后面由包含判断兜住')
-  assert.equal(RP.topScoreGapWarning('## 三句话结论\n1. 建议优先投入写作与书面表达、名词复数两块，其他不动。\n2. 理由。', { name: '写作与书面表达', share: 0.3 }), null)
-  // 写作占三成，三块里没有、三句话结论里也没提 → 提示（真实输出：写作只在教研重点里出现）
-  const w = RP.topScoreGapWarning(md, { name: '写作与书面表达', share: 0.3 })
-  assert.ok(w && /写作与书面表达/.test(w) && /30%/.test(w), String(w))
-  // 结论里用半句话交代了 → 不提示
-  const ok = md.replace('2. 这三块两份卷子都考了。', '2. 这三块两份卷子都考了；写作分值最高，但题型一样、AI 没估出集中易错点，先维持现有课程。')
-  assert.equal(RP.topScoreGapWarning(ok, { name: '写作与书面表达', share: 0.3 }), null)
-  // 它本身就在三块里 / 占比不大 / 没数据 → 不提示
-  assert.equal(RP.topScoreGapWarning(md, { name: '名词复数', share: 0.3 }), null)
-  assert.equal(RP.topScoreGapWarning(md, { name: '写作与书面表达', share: 0.08 }), null)
-  assert.equal(RP.topScoreGapWarning(md, null), null)
-}
 
 console.log('report-post.test ✓')

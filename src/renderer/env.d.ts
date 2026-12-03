@@ -650,7 +650,7 @@ interface ProviderPreset {
   profiles: Record<string, ModelProfile>
 }
 interface ModelProfile { reasoning: boolean; defaultMaxTokens: number; ceiling: number }
-type ReportReader = 'boss' | 'parent' | 'teacher' | 'full'
+type ReportReader = 'parent' | 'teacher' | 'full'
 
 interface PromptView {
   id: string
@@ -935,7 +935,7 @@ interface ReportItem {
   model: string | null
   filter: StatsFilter
   filterDesc: string
-  /** 读者版本：boss 老板版 / parent 家长版 / teacher 老师版 / full 完整数据版 */
+  /** 读者版本：parent 家长版 / teacher 老师版 / full 完整数据版 */
   reader: ReportReader
   readerLabel: string
   /** 恒为 true：AI 生成的内容统一带「AI 草稿 · 请老师核对」；老师点「我已核对」后 confirmedAt 有值 */

@@ -1,6 +1,6 @@
 ---
 name: juanzhi
-description: 调用「卷知」（小学试卷分析桌面软件，支持英语、语文、数学）的命令行：导入校内试卷（pdf / 图片 / docx）、查看试卷和知识点统计、生成老板版 / 老师版 / 家长版 / 完整版考情分析报告并导出 md、docx、pdf。当用户要分析小学试卷（英语、语文或数学）、看考情、出报告、给家长发总结、或提到「卷知」「juanzhi」时使用。
+description: 调用「卷知」（小学试卷分析桌面软件，支持英语、语文、数学）的命令行：导入校内试卷（pdf / 图片 / docx）、查看试卷和知识点统计、生成老师版 / 家长版 / 完整版考情分析报告并导出 md、docx、pdf。当用户要分析小学试卷（英语、语文或数学）、看考情、出报告、给家长发总结、或提到「卷知」「juanzhi」时使用。
 ---
 
 # 卷知命令行（juanzhi）
@@ -11,7 +11,7 @@ description: 调用「卷知」（小学试卷分析桌面软件，支持英语�
 
 - 用户要把一批试卷导入卷知并让 AI 解析；
 - 用户要看某个年级 / 学期 / 学年的知识点统计、重难点、同比；
-- 用户要生成考情分析报告（老板版、老师版、家长版、完整数据版）并导出文件。
+- 用户要生成考情分析报告（老师版、家长版、完整数据版）并导出文件。
 
 不要用它做别的事：它不能删除试卷或报告，不能设置 API Key，不能改数据目录，也不能替老师点「我已核对」。
 
@@ -43,7 +43,7 @@ description: 调用「卷知」（小学试卷分析桌面软件，支持英语�
 | `papers show <id>` | 一份试卷的题目、知识点、状态 |
 | `papers confirm <id> --i-reviewed` | 跳过人工审核直接确认整份试卷（**见下面的规则**） |
 | `stats overview` / `stats hot [--level 1\|2\|3]` / `stats compare --target <学年> [--base before\|<学年>]` | 统计；都支持筛选：`--subject english\|chinese\|math --grade 1-6 --semester 上\|下 --year <学年起始年> --exam-type 单元测试\|期中\|期末\|月考\|其他 --textbook --region --include-reviewing --include-duplicates` |
-| `report generate --reader boss\|teacher\|parent\|full [筛选] [--with-course <id[,id]>]` | 生成报告；`--with-course` 加入课程对照（体系要先 `course match`，否则退出码 15） |
+| `report generate --reader teacher\|parent\|full [筛选] [--with-course <id[,id]>]` | 生成报告；`--with-course` 加入课程对照（体系要先 `course match`，否则退出码 15） |
 | `course list` | 课程体系列表（id、级别数、课数、是否草稿、匹配状态） |
 | `course import <文件> [--name --scene org\|school\|family\|other] [--i-reviewed]` | 导入课程表（xlsx / csv）。**不带 `--i-reviewed` 保存为草稿，不参与对照**（见下面的规则） |
 | `course match <id> [--only-new] [--estimate-only] [--yes]` | 把知识点匹配到课程体系的课次（调用 AI，花用量，返回 `usage`）。`--estimate-only` 只估算；预计用量超过约 20 万 token 不加 `--yes` 会报退出码 8：**先告诉用户、他同意再加 `--yes`** |

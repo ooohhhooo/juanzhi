@@ -266,8 +266,8 @@ assert.match(P2.describeFilter({ sample: true }, 0), /^示例数据（合成的�
   const f = footerNote(done, note)
   assert.ok(!/AI 草稿|请老师核对/.test(f) && f.includes('2 份校考卷（2024-2025、2025-2026 学年）') && f.includes('AI 估计'), '核对后：写数据口径，不再写「AI 草稿」：' + f)
   assert.equal(exportTitle({ reader: 'parent', title: '四年级 …（家长版）' }), '给家长的话')
-  assert.equal(exportTitle({ reader: 'boss', title: '四年级 …（老板版）' }), '四年级 …（老板版）')
-  assert.ok(!mdHeader(open, 'ops-boss', 0).includes('同名文件夹'), '没有截图就不写「截图在同名文件夹里」')
+  assert.equal(exportTitle({ reader: 'teacher', title: '四年级 …（老师版）' }), '四年级 …（老师版）')
+  assert.ok(!mdHeader(open, 'ops-teacher', 0).includes('同名文件夹'), '没有截图就不写「截图在同名文件夹里」')
   assert.ok(mdHeader(open, 'tutor-teacher', 3).includes('截图在同名文件夹「tutor-teacher」'))
 }
 

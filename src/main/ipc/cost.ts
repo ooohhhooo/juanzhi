@@ -130,7 +130,7 @@ function historyFor(kinds: string[], current: string): { hist: KindAvg | null; m
 const TASK_KINDS: Record<string, string[]> = {
   'course-match': ['course-match'],
   'course-organize': ['course-cols', 'course-extract'],
-  report: ['p3_report', 'p3_boss', 'p3_parent', 'p3_teacher']
+  report: ['p3_report', 'p3_parent', 'p3_teacher']
 }
 
 export function registerCostIpc(): void {
