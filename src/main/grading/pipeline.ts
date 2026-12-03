@@ -18,6 +18,10 @@ import { fillTemplate } from '../parse/batch'
 import { convertImageToPngMac, isOcrAvailable, ocrImage, OcrError } from '../pipeline/ocr'
 import type { JobProgress } from '../types'
 import type { GradeItem, GradeResult } from '../../shared/grading'
+import { rightAnswerOf } from '../../shared/grading'
+
+/** 进度事件里带的答案片段：只截一小段，空的不带 */
+const clip = (s: unknown): string | undefined => { const t = String(s ?? '').trim().slice(0, 40); return t || undefined }
 import {
   bindingStripRects, cropBgra, decideRotation, enhanceMarks, findSpreadSplit, linesInRect, outerMarginRects, paintRects, photoQuality, privacyRects, rotateBgra, rotateBox
 } from './photo-prep'
@@ -37,6 +41,8 @@ import {
   applyItemAnalysis, setItemExplains, getPaperRow, getStudent, gradingDir, loadAnalysis, loadItems, replaceItems, saveAnalysis, setPaperStatus, updatePaperFields
 } from './store'
 import type { NewItem, StoredAnalysis } from './store'
+import { kindOfItem } from '../../shared/grading-ui'
+import type { GradeProgressInfo } from '../../shared/grading-ui'
 
 export interface PipelineCtx {
   signal: AbortSignal
@@ -209,7 +215,7 @@ function saveGroupRead(paperId: string, k: number, g: GroupRead): void {
   } catch (e) { console.warn(`[grading] 保存读图结果失败: ${(e as Error).message}`) }
 }
 
-async function readStrips(paperId: string, subject: string, pages: PreparedPage[], ctx: PipelineCtx, say: (p: number, m: string) => void): Promise<{ raw: RawItem[]; calls: number; promptTokens: number; completionTokens: number; score: string | null; fullScore: number | null }> {
+async function readStrips(paperId: string, subject: string, pages: PreparedPage[], ctx: PipelineCtx, say: (p: number, m: string) => void, onPartial?: (raw: RawItem[], done: number, total: number) => void): Promise<{ raw: RawItem[]; calls: number; promptTokens: number; completionTokens: number; score: string | null; fullScore: number | null }> {
   const cfg = loadConfig()
   const creds = visionCreds(cfg)
   const model = cfg.vision_model.trim()
@@ -231,6 +237,11 @@ async function readStrips(paperId: string, subject: string, pages: PreparedPage[
     const c = loadGroupRead(paperId, k, groupSig(g))
     if (c) { reads[k] = c; done++; stat.calls += c.usage?.calls ?? 0; stat.promptTokens += c.usage?.promptTokens ?? 0; stat.completionTokens += c.usage?.completionTokens ?? 0 }
   })
+  /** 把已读完的组合并一遍，告诉界面「读到第几题了、哪几题错了」（只有题号和对错，不含任何姓名）。出错不影响读图 */
+  const emitPartial = (): void => {
+    if (!onPartial) return
+    try { onPartial(reads.filter((r): r is GroupRead => !!r).flatMap(r => r.raw), done, groups.length) } catch { /* 进度是锦上添花 */ }
+  }
   const readGroup = async (k: number): Promise<void> => {
     const g = groups[k]
     check(ctx)
@@ -262,6 +273,7 @@ async function readStrips(paperId: string, subject: string, pages: PreparedPage[
         reads[k] = r
         if (paperId !== 'lab') saveGroupRead(paperId, k, r)
         done++
+        emitPartial()
         say(Math.round(20 + (done / groups.length) * 55), `AI 正在读题：已读完 ${done}/${groups.length} 组`)
         return
       } catch (e) {
@@ -272,6 +284,7 @@ async function readStrips(paperId: string, subject: string, pages: PreparedPage[
     }
     throw new GradeError(`${lastErr}。${RETRY_HINT}`)
   }
+  emitPartial()
   say(20, done ? `AI 正在读题（共 ${groups.length} 组，上次已读完 ${done} 组）` : `AI 正在读题（共 ${groups.length} 组）`)
   const todo = groups.map((_, k) => k).filter(k => !reads[k])
   const conc = readConcurrency(cfg.concurrency)
@@ -349,7 +362,20 @@ export async function runGradePaper(paperId: string, ctx: PipelineCtx): Promise<
   const row = getPaperRow(paperId)
   if (!row) throw new GradeError('找不到这份卷子')
   const dir = gradingDir(paperId)
-  const say = (stage: 'prepare' | 'read' | 'analyze', progress: number, message: string) => ctx.onProgress({ paperId, stage: `grading:${stage}`, progress, message })
+  // 真实进度：步骤、用时、读到的题（只有题号和对错）。没有逐题信息的步骤只带步骤
+  const startedAt = Date.now()
+  const g: GradeProgressInfo = { step: 1, startedAt, stepSeconds: [] }
+  let stepT0 = startedAt
+  const toStep = (n: 1 | 2 | 3 | 4): void => {
+    if (n <= g.step && g.stepSeconds.length >= n - 1) return
+    while (g.stepSeconds.length < n - 1) { g.stepSeconds.push(Math.max(0, Math.round((Date.now() - stepT0) / 1000))); stepT0 = Date.now() }
+    g.step = n
+  }
+  const say = (stage: 'prepare' | 'read' | 'analyze', progress: number, message: string) => {
+    if (stage === 'analyze') toStep(/写/.test(message) ? 4 : 3)
+    else toStep(stage === 'read' ? 2 : 1)
+    ctx.onProgress({ paperId, stage: `grading:${stage}`, progress, message, grade: { ...g, stepSeconds: [...g.stepSeconds] } })
+  }
   let usage: StoredAnalysis['usage'] | undefined = loadAnalysis(paperId)?.usage
 
   if (loadItems(paperId).length === 0) {
@@ -377,9 +403,14 @@ export async function runGradePaper(paperId: string, ctx: PipelineCtx): Promise<
     check(ctx)
 
     setPaperStatus(paperId, 'reading', 'AI 正在读题')
-    const r = await readStrips(paperId, subject, prepared.pages, ctx, (p, m) => say('read', p, m))
-    check(ctx)
     const small = new Set(prepared.pages.filter(p => p.small).map(p => `${p.photo}/${p.page}`))
+    const r = await readStrips(paperId, subject, prepared.pages, ctx, (p, m) => say('read', p, m), (raw, done, total) => {
+      const part = buildItems(raw, small, subject)
+      g.readDone = done; g.readTotal = total
+      g.marks = part.map(i => ({ no: i.no, photo: i.photo, page: i.page, box: i.box, v: kindOfItem(i), sec: i.sec || undefined, ...(kindOfItem(i) === 'wrong' ? { kid: clip(i.studentAnswer), right: clip(rightAnswerOf(i)) } : {}) }))
+      g.seen = g.marks.length; g.wrong = g.marks.filter(m => m.v === 'wrong').length
+    })
+    check(ctx)
     const items = buildItems(r.raw, small, subject)
     if (!items.length) throw new GradeError('没有从照片里读出题目，可能照片太模糊或不是卷子。换一张清楚的再试')
     replaceItems(paperId, items)

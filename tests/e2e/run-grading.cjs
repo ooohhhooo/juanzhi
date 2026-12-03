@@ -13,9 +13,13 @@ const NAMES = ['测试真名甲乙', '批量真名丙丁', '批量真名戊己']
 
 // ───────────────────────── 模拟 AI ─────────────────────────
 function startMock() {
-  const state = { requests: [], seq: new Map() }
+  const state = { requests: [], seq: new Map(), delayMs: 0 }
   const textOf = c => (typeof c === 'string' ? c : (c || []).filter(p => p.type === 'text').map(p => p.text).join('\n'))
   const answer = (body, res, content) => {
+    if (state.delayMs > 0) { const d = state.delayMs; setTimeout(() => answerNow(body, res, content), d); return }
+    answerNow(body, res, content)
+  }
+  const answerNow = (body, res, content) => {
     const usage = { prompt_tokens: 100, completion_tokens: Math.ceil(content.length / 2), total_tokens: 100 + Math.ceil(content.length / 2) }
     if (!body.stream) {
       res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -95,11 +99,14 @@ function startMock() {
     })
   })
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({
-    baseUrl: `http://127.0.0.1:${server.address().port}/v1`, requests: state.requests, stop: () => new Promise(r => { server.closeAllConnections?.(); server.close(() => r()) })
+    baseUrl: `http://127.0.0.1:${server.address().port}/v1`, requests: state.requests, setDelay: ms => { state.delayMs = ms }, stop: () => new Promise(r => { server.closeAllConnections?.(); server.close(() => r()) })
   })))
 }
 
 const ctx = { mock: null, app: null, page: null }
+/** 自查截图：设了 EWB_SHOTS=目录 才截（放临时目录，不进仓库） */
+const SHOTS = process.env.EWB_SHOTS
+const shot = async name => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await ctx.page.screenshot({ path: path.join(SHOTS, `${name}.png`) }) }
 const api = (fn, ...args) => ctx.page.evaluate(([f, a]) => window.api.grading[f](...a), [fn, args])
 const stubSave = p => ctx.app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }) }, p)
 const stubOpen = ps => ctx.app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: f }) }, ps)
@@ -215,15 +222,18 @@ async function main() {
   await page.waitForSelector('[data-testid=grading-count-right]')
   const num = async id => Number(((await page.locator(`[data-testid=${id}]`).innerText()).match(/\d+/) || [0])[0])
   check('结果页', '顶部对 / 错 / 拿不准计数和接口一致', (await num('grading-count-right')) === c1.right && (await num('grading-count-wrong')) === c1.wrong + c1.half && (await num('grading-count-unsure')) === Math.max(c1.pending, c1.unknown), `${await num('grading-count-right')}/${await num('grading-count-wrong')}/${await num('grading-count-unsure')}`)
-  check('R4 分数', '结果页顶部显示读到的卷面分数 92 分、满分 100', (await page.locator('[data-testid=grading-score]').innerText()).includes('92') && (await page.locator('[data-testid=grading-score]').innerText()).includes('100'))
-  check('结果页', '有拿不准的题：横条和「照读到的批改」入口都在', await page.locator('[data-testid=grading-review-banner]').isVisible() && await page.locator('[data-testid=grading-banner-bulk]').isVisible())
+  await sleep(1500)
+  check('R4 分数', '结果页：大字是老师写的卷面分 92，旁边「满分 100」；副标题不再重复卷面分；没有「折算」', (await page.locator('[data-testid=grading-score-num]').innerText()).trim() === '92' && (await page.locator('[data-testid=grading-score]').innerText()).includes('满分 100') && !(await page.locator('[data-testid=grading-score]').innerText()).includes('折算') && !(await page.locator('.ewb-gr-head2__main .ewb-lib-sub').innerText()).includes('卷面分'))
+  check('结果页', '有拿不准的题：主按钮是「先确认 N 道拿不准的题」，原来的棕色横幅没有了，「照读到的批改」入口还在', (await page.locator('[data-testid=grading-primary]').innerText()).includes(`先确认 ${c1.pending} 道拿不准的题`) && await page.locator('[data-testid=grading-review-banner]').count() === 0 && await page.locator('[data-testid=grading-banner-bulk]').isVisible())
+  check('结果页', '一屏只有一个紫色主按钮', await page.locator('[data-testid=grading-result-page] .ant-btn-color-primary, [data-testid=grading-result-page] .ant-btn-primary').count() === 1, String(await page.locator('[data-testid=grading-result-page] .ant-btn-primary').count()))
+  await shot('result-pending')
   check('结果页', '照片上画了框，三种状态都有（带 data-kind）', await page.locator('[data-testid=grading-box][data-kind=right]').count() > 0 && await page.locator('[data-testid=grading-box][data-kind=wrong]').count() > 0 && await page.locator('[data-testid=grading-box][data-kind=unsure]').count() > 0)
   check('结果页', '右边五个页签', (await page.locator('[data-testid=grading-right-pane] .ant-tabs-tab').count()) === 5)
 
   // ── 5 逐题确认
   const pendingItems = res1.items.filter(i => i.source === 'pending')
   const sug = pendingItems.filter(i => i.teacherMark === 'right' || i.teacherMark === 'wrong').length
-  await page.click('[data-testid=grading-review-banner]')
+  await page.click('[data-testid=grading-primary]')
   await page.waitForSelector('[data-testid=grading-review-skip]')
   check('确认', '弹窗显示白话原因，三个按钮都在', (await page.locator('[data-testid=grading-review-reason]').innerText()).includes('拿不准的原因') && await page.locator('[data-testid=grading-review-right]').isVisible() && await page.locator('[data-testid=grading-review-wrong]').isVisible() && await page.locator('[data-testid=grading-review-skip]').isVisible())
   const bulkBtn = page.locator('[data-testid=grading-review-bulk]')
@@ -256,7 +266,8 @@ async function main() {
   const c2 = res2.paper.counts
   check('确认', '计数更新：拿不准清零，对和错都变多', c2.pending === 0 && c2.right > c1.right && c2.wrong >= c1.wrong, JSON.stringify(c2))
   await sleep(800)
-  check('确认', '结果页顶部计数跟着更新、提示横条消失', (await num('grading-count-unsure')) === 0 && !(await page.locator('[data-testid=grading-review-banner]').isVisible()))
+  check('确认', '结果页顶部计数跟着更新、拿不准胶囊消失，主按钮变成「导出家长版」', await page.locator('[data-testid=grading-count-unsure]').count() === 0 && (await page.locator('[data-testid=grading-primary]').innerText()).includes('导出家长版'))
+  await shot('result-done')
 
   // ── 6 话术、复制
   await page.click('[data-testid=grading-tab-message]')
@@ -272,13 +283,31 @@ async function main() {
   await page.click('[data-testid=grading-tab-wrong]')
   check('页签', '错题页签有题、有讲解', await page.locator('[data-testid=grading-wrong-item]').count() > 0 && await page.locator('[data-testid=grading-explain]').count() > 0)
   {
-    const nWrong = await page.locator('[data-testid=grading-wrong-item]').count()
-    const cnt = t => page.locator(`[data-testid=grading-explain-${t}]`).count()
-    const labels = (await page.locator('[data-testid=grading-wrong-list]').innerText())
-    check('讲解四段', '每道错题带小标题：错在哪儿 / 知识点考察 / 做题方法', labels.includes('错在哪儿') && labels.includes('知识点考察') && labels.includes('做题方法') && (await cnt('wrongAt')) === nWrong && (await cnt('kp')) > 0 && (await cnt('method')) > 0, `${nWrong} 道错题`)
-    check('讲解四段', '口诀大招单独一个框；口诀留空的题不显示', (await cnt('trick')) > 0 && (await cnt('trick')) < nWrong && await page.locator('[data-testid=grading-wrong-item]:not(:has([data-testid=grading-explain-trick]))').count() > 0 && (await page.locator('[data-testid=grading-explain-trick]').first().innerText()).includes('★ 口诀大招'))
-    check('讲解四段', '模型只给一段 text 时当作「错在哪儿」，不丢内容', (await page.locator('[data-testid=grading-explain-wrongAt]').allInnerTexts()).some(t => t.includes('She goes to school')))
+    const ids = await page.locator('[data-testid=grading-wrong-item]').evaluateAll(els => els.map(e => e.getAttribute('data-item-id')))
+    const nWrong = ids.length
+    check('错题卡', '默认第一张展开、其余收成一行摘要', await page.locator('[data-testid=grading-wrong-item][data-active=true]').count() === 1 && await page.locator('[data-testid=grading-wrong-mini]').count() === nWrong - 1)
+    const texts = []
+    const tricks = []
+    for (const id of ids) {
+      const card = page.locator(`[data-item-id="${id}"]`)
+      if (await card.locator('.ewb-gr-mini').count()) { await card.locator('.ewb-gr-mini').click(); await sleep(450) }
+      const t = await page.locator(`[data-item-id="${id}"]`).innerText()
+      texts.push(t)
+      tricks.push(await page.locator(`[data-item-id="${id}"] [data-testid=grading-explain-trick]`).count())
+    }
+    const all = texts.join('\n')
+    check('讲解四段', '每道错题带小标题：错在哪儿 / 知识点考察 / 做题方法', all.includes('错在哪儿') && all.includes('知识点考察') && all.includes('做题方法') && texts.every(t => t.includes('错在哪儿')), `${nWrong} 道错题`)
+    check('讲解四段', '口诀大招单独一个框；口诀留空的题不显示', tricks.some(n => n > 0) && tricks.some(n => n === 0) && all.includes('★ 口诀大招'))
+    check('讲解四段', '模型只给一段 text 时当作「错在哪儿」，不丢内容', all.includes('She goes to school'))
     check('题目标题', '错题标题是「第一大题 · 第 n 题」，不是「一、选择 第 n 题」', /第一大题 · 第 \d+ 题/.test(await page.locator('.ewb-gr-wrong__top b').first().innerText()), await page.locator('.ewb-gr-wrong__top b').first().innerText())
+    const cmpTxt = await page.locator('[data-testid=grading-compare]').first().innerText()
+    check('错题卡', '孩子写的 / 正确答案并排；孩子写的加了删除线，正确答案里不同的部分高亮', cmpTxt.includes('孩子写的') && cmpTxt.includes('正确答案') && await page.locator('[data-testid=grading-kid-answer]').first().evaluate(e => getComputedStyle(e).textDecorationLine.includes('line-through')), cmpTxt.replace(/\n/g, ' '))
+    check('错题卡', '点右侧错题卡：原卷放大到这道题，上方写「正在看：…」，Esc 回整页', await (async () => {
+      await page.locator('[data-testid=grading-wrong-mini]').first().click(); await sleep(500)
+      const zoomed = await page.locator('[data-testid=grading-page-image]').first().getAttribute('data-focus') === 'true' && (await page.locator('[data-testid=grading-focus-label]').innerText()).includes('正在看：')
+      await page.keyboard.press('Escape'); await sleep(500)
+      return zoomed && await page.locator('[data-testid=grading-page-image]').first().getAttribute('data-focus') === 'false' && await page.locator('[data-testid=grading-focus-label]').count() === 0
+    })())
   }
   await page.click('[data-testid=grading-tab-practice]')
   check('页签', '举一反三有题，可勾选、有答案开关', await page.locator('[data-testid=grading-practice-q]').count() > 0 && await page.locator('[data-testid=grading-practice-answers]').isVisible())
@@ -290,7 +319,7 @@ async function main() {
   // ── 8 导出 Word
   const docx = path.join(work, '家长版.docx')
   await stubSave(docx)
-  await page.click('[data-testid=grading-export-docx]')
+  await page.click('[data-testid=grading-primary]')
   const got = await waitFor(() => fs.existsSync(docx) && fs.statSync(docx).size > 2000, 30000, 500)
   check('导出', '导出家长版（Word）生成了文件', !!got && fs.readFileSync(docx).subarray(0, 2).toString() === 'PK', got ? `${fs.statSync(docx).size} 字节` : '没生成')
 
@@ -332,13 +361,15 @@ async function main() {
   check('R4 分数', '另两份卷子没读到分数：库里是空的', done.filter(p => p.id !== p1.id).every(p => !p.scoreWritten))
   await go(`#/students/${noScore.studentId}/papers/${noScore.id}`)
   await page.waitForSelector('[data-testid=grading-result-page]')
-  await page.waitForSelector('[data-testid=grading-score-missing]')
-  check('R4 分数', '读不到分数时不显示大号分数块，只有一行淡字提示手填', !(await page.locator('[data-testid=grading-score]').isVisible().catch(() => false)) && (await page.locator('[data-testid=grading-score-missing]').innerText()).includes('手动填'))
+  await page.waitForSelector('[data-testid=grading-score-num]')
+  const noTxt = await page.locator('[data-testid=grading-score]').innerText()
+  check('R4 分数', '读不到卷面分数时：不显示分数，大字是「错 N 题」，旁边小字「共 M 题」', (await page.locator('[data-testid=grading-score]').getAttribute('data-kind')) === 'wrong' && /错\s*\d+\s*题/.test(noTxt) && /共\s*\d+\s*题/.test(noTxt) && !noTxt.includes('分') && !(await page.locator('.ewb-gr-head2__main .ewb-lib-sub').innerText()).includes('卷面分'), noTxt.replace(/\n/g, ' '))
+  await page.click('[data-testid=grading-more]')
   await page.click('[data-testid=grading-edit]')
   await page.fill('[data-testid=grading-edit-score]', '88')
   await page.click('.ant-modal-footer .ant-btn-primary')
-  await page.waitForSelector('[data-testid=grading-score]')
-  check('R4 分数', '改名弹窗里手填卷面分数 88，保存后顶部显示', (await page.locator('[data-testid=grading-score]').innerText()).includes('88'))
+  await sleep(1800)
+  check('R4 分数', '改名弹窗里手填卷面分数 88，保存后大字变成 88 分', (await page.locator('[data-testid=grading-score-num]').innerText()).trim() === '88' && (await page.locator('[data-testid=grading-score]').getAttribute('data-kind')) === 'written')
   check('小问题', '日期校验真实性：2026-13-45 被拒绝', await api('paperUpdate', noScore.id, { examDate: '2026-13-45' }).then(() => false, () => true))
 
   // ── 10c 老师改对错：新变成错的题补讲解、补练习；返回 textsUpdated；重新分析两个选项
@@ -426,6 +457,7 @@ async function main() {
   const mv = enPapers.find(p => p.id !== p1.id)
   await go(`#/students/${mv.studentId}/papers/${mv.id}`)
   await page.waitForSelector('[data-testid=grading-result-page]')
+  await page.click('[data-testid=grading-more]')
   await page.click('[data-testid=grading-edit]')
   await page.click('[data-testid=grading-edit-subject]')
   await page.locator('.ant-select-item-option', { hasText: '语文卷子' }).click()
@@ -480,6 +512,159 @@ async function main() {
   check('认学科', '点「知道了」后提示消失', !(await page.locator('[data-testid=grading-moved-banner]').isVisible().catch(() => false)))
   check('认学科', '老师手动改成语文的那份（图是英语卷）没有被自动改回英语', (await api('papers', undefined, 'chinese')).some(p => p.id === mv.id))
   await pick('english')
+
+  // ── 10f 1.7.2：确认流的撤销、等待页、点标牌改对错、粘贴上传、可撤销删除
+  const enNow = await api('papers', undefined, 'english')
+  const third = enNow.find(p => p.id !== p1.id)
+  const thirdRes = await api('result', third.id)
+  check('1.7.2', '英语下另一份卷子还有拿不准的题（拿来测确认流和等待页）', thirdRes.paper.counts.pending > 0, JSON.stringify(thirdRes.paper.counts))
+
+  // 确认流：键帽、撤销上一题（⌘Z 和按钮）
+  await go(`#/students/${third.studentId}/papers/${third.id}`)
+  await page.waitForSelector('[data-testid=grading-primary]')
+  await page.click('[data-testid=grading-primary]')
+  await page.waitForSelector('[data-testid=grading-review-skip]')
+  check('确认流', '按钮上用键帽 <kbd> 显示快捷键（←、→、空格）', await page.locator('.ewb-gr-bigbtn kbd').count() >= 3)
+  const prog0 = await page.locator('[data-testid=grading-review-progress]').innerText()
+  check('确认流', '开头没有可撤销的，「撤销上一题」是灰的', await page.locator('[data-testid=grading-review-undo]').isDisabled())
+  await page.click('[data-testid=grading-review-skip]'); await sleep(300)
+  const prog1 = await page.locator('[data-testid=grading-review-progress]').innerText()
+  check('确认流', '点跳过后进到下一道，旁边出现飞出的留影（约 240ms 后消失）', prog1 !== prog0 && await page.locator('.ewb-gr-review__ghost').count() <= 1)
+  await page.keyboard.press('ControlOrMeta+z'); await sleep(300)
+  check('确认流', '⌘Z / Ctrl+Z 撤销上一题：回到上一道', (await page.locator('[data-testid=grading-review-progress]').innerText()) === prog0)
+  await page.keyboard.press('ArrowLeft'); await sleep(300)
+  check('确认流', '← 点「对」进入下一道', (await page.locator('[data-testid=grading-review-progress]').innerText()) === prog1)
+  await page.click('[data-testid=grading-review-undo]'); await sleep(300)
+  check('确认流', '「撤销上一题」按钮同样能退回', (await page.locator('[data-testid=grading-review-progress]').innerText()) === prog0)
+  await page.click('[data-testid=grading-review-finish]')
+  await sleep(500)
+  check('确认流', '什么都没定就「先不看了」：不保存，卷子仍有拿不准的题', (await api('result', third.id)).paper.counts.pending === thirdRes.paper.counts.pending)
+
+  // 等待页：重新读照片，模拟 AI 慢一点，看四步进度、已用时间、发现的错题；同时记录进度事件检查隐私
+  await page.evaluate(() => {
+    window.__prog = []; window.__done = []
+    window.api.on('job:progress', p => window.__prog.push(p))
+    window.api.on('grading:done', e => window.__done.push(e))
+  })
+  mock.setDelay(1800)
+  await api('retry', third.id, { reread: true })
+  await go(`#/students/${third.studentId}/papers/${third.id}`)
+  await page.waitForSelector('[data-testid=grading-busy-panel]')
+  check('等待页', '批改中打开结果页：显示等待工作区，四步白话进度都在', await page.locator('[data-testid^=grading-step-]').count() === 4 && (await page.locator('[data-testid=grading-steps]').innerText()).includes('一道一道看老师的红笔和孩子的答案') && (await page.locator('[data-testid=grading-steps]').innerText()).includes('写错题讲解、举一反三和家长话术'))
+  const clockTxt = (await page.locator('[data-testid=grading-elapsed]').innerText()).replace(/\n/g, '')
+  check('等待页', '「已用 m:ss」在走，写着「这类卷子一般 3–5 分钟」，没有剩余时间', /已用\s*\d+:\d\d/.test(clockTxt) && clockTxt.includes('3–5 分钟') && !/剩余|还剩/.test(await page.locator('[data-testid=grading-busy-panel]').innerText()), clockTxt)
+  check('等待页', '一屏只有一个紫色主按钮：「先去忙别的，好了提醒我」', await page.locator('[data-testid=grading-result-page] .ant-btn-primary').count() === 1 && (await page.locator('[data-testid=grading-leave]').innerText()).includes('先去忙别的'))
+  const gotMarks = await waitFor(async () => (await page.locator('[data-testid=grading-busy-panel] [data-testid=grading-box]').count()) > 0, 150000, 500)
+  check('等待页', '读到的题在照片页边出对错标记', !!gotMarks)
+  check('等待页', '一行安心提示：孩子的名字已在本机遮住，不会发给 AI', (await page.locator('[data-testid=grading-photo-caption]').innerText()).includes('不会发给 AI'))
+  const foundOk = await waitFor(async () => (await page.locator('[data-testid=grading-found-card]').count()) > 0, 30000, 500)
+  check('等待页', '「已经发现的错题」冒出小卡，最下面是虚线占位卡', !!foundOk && await page.locator('[data-testid=grading-found-placeholder]').isVisible(), await page.locator('[data-testid=grading-found]').innerText().catch(() => ''))
+  const cardTxt = await page.locator('[data-testid=grading-found-card]').first().innerText().catch(() => '')
+  check('等待页', '错题小卡：题号和结果页同格式「第X大题 · 第 N 题」，后面写「孩子写 …，应为 …」', /第.{1,3}大题 · 第 \d+ 题/.test(cardTxt) && /孩子写 .+，应为 .+/.test(cardTxt), cardTxt.replace(/\n/g, ' '))
+  await shot('waiting')
+  check('等待页', '第 1 步已完成，显示用时（xx 秒）；第 2 步已开始', (await page.locator('[data-testid=grading-step-1]').getAttribute('data-state')) === 'done' && /\d+ 秒/.test(await page.locator('[data-testid=grading-step-1]').innerText()) && (await page.locator('[data-testid=grading-step-2]').getAttribute('data-state')) !== 'wait')
+  const ended = await waitFor(async () => (await page.locator('[data-testid=grading-score-num]').count()) > 0 && (await page.locator('[data-testid=grading-busy-panel]').count()) === 0, 120000, 500)
+  mock.setDelay(0)
+  check('等待页', '批完后等待工作区原地变成结果页（出现大分数）', !!ended)
+  const evs = await page.evaluate(() => window.__prog.filter(p => p.stage.startsWith('grading:')))
+  const withGrade = evs.filter(p => p.grade)
+  check('进度事件', '主进程发出了带步骤的真实进度：第 1、2、4 步都出现过', [1, 2, 4].every(n => withGrade.some(p => p.grade.step === n)), [...new Set(withGrade.map(p => p.grade.step))].join(','))
+  const withMarks = withGrade.filter(p => p.grade.marks?.length)
+  check('进度事件', '读图中带已读到的题：只有题号、对错、位置', withMarks.length > 0 && withMarks.every(p => p.grade.marks.every(m => JSON.stringify(Object.keys(m).sort()) === JSON.stringify(['box', 'kid', 'no', 'page', 'photo', 'right', 'sec', 'v'].filter(k => k in m)) && ['right', 'wrong', 'unsure'].includes(m.v))))
+  const wm = withMarks.flatMap(p => p.grade.marks).find(m => m.v === 'wrong' && m.kid && m.right)
+  check('进度事件', '判错的题带孩子写的和正确答案、大题名', !!wm && !!wm.sec)
+  check('进度事件', '进度事件里没有学员真名', !NAMES.some(n => JSON.stringify(evs).includes(n)))
+  check('进度事件', '读图进度带「已读几组 / 共几组」', withMarks.some(p => p.grade.readTotal > 0 && p.grade.readDone >= 1))
+  const doneEv = await waitFor(async () => (await page.evaluate(() => window.__done)).length > 0, 8000, 300)
+  const doneList = await page.evaluate(() => window.__done)
+  check('批完提醒', '批完发出「批完了」事件（带学员名，只在本机）', !!doneEv && doneList[0].paperId === third.id && !!doneList[0].who)
+  const pref0 = await api('prefsGet')
+  await api('prefsSet', { notify: false })
+  const pref1 = await api('prefsGet')
+  await api('prefsSet', { notify: true })
+  check('批完提醒', '「批完提醒」开关默认开，可以关掉再打开', pref0.notify === true && pref1.notify === false && (await api('prefsGet')).notify === true)
+  // 点系统通知 = 主进程发 grading:open → 打开那份卷子的结果页
+  await go('#/students')
+  await page.waitForSelector('[data-testid=grading-student-card]')
+  await ctx.app.evaluate(({ BrowserWindow }, d) => { BrowserWindow.getAllWindows()[0].webContents.send('grading:open', d) }, { studentId: third.studentId, paperId: third.id })
+  const opened = await waitFor(async () => (await page.evaluate(() => location.hash)) === `#/students/${third.studentId}/papers/${third.id}`, 5000, 200)
+  check('批完提醒', '点系统通知会打开这份卷子的结果页', !!opened)
+
+  // 点页边标牌改对错：分数马上重算、滚动更新
+  await go(`#/students/${p1.studentId}/papers/${p1.id}`)
+  await page.waitForSelector('[data-testid=grading-score-num]')
+  await sleep(1500)
+  const scoreOf = async () => Number((await page.locator('[data-testid=grading-score-num]').innerText()).trim())
+  const s0 = await scoreOf()
+  const wrong0 = await num('grading-count-wrong')
+  const tag = page.locator('[data-testid=grading-box][data-kind=right]').first()
+  const tagNo = await tag.getAttribute('data-no')
+  await tag.click()
+  await page.waitForSelector('[data-testid=grading-mark-menu]')
+  check('改对错', '点页边的标牌：弹出「对 / 错 / 半对」小菜单', await page.locator('[data-testid=grading-mark-right]').isVisible() && await page.locator('[data-testid=grading-mark-wrong]').isVisible() && await page.locator('[data-testid=grading-mark-half]').isVisible())
+  await page.click('[data-testid=grading-mark-wrong]')
+  await sleep(1500)
+  const s1 = await scoreOf()
+  const deltaTxt = await page.locator('[data-testid=grading-delta]').innerText().catch(() => '无胶囊')
+  check('改对错', '改成错：大字仍是老师写的卷面分，「错」多一道，小胶囊写「刚改了 1 道题的对错」，不写 +N 分', s1 === s0 && (await num('grading-count-wrong')) === wrong0 + 1 && deltaTxt.includes('刚改了 1 道题的对错') && !deltaTxt.includes('分'), `${s0} → ${s1}；${deltaTxt}`)
+  const savedV = await waitFor(async () => (await api('result', p1.id)).items.some(i => i.no === tagNo && i.verdict === 'wrong' && i.source === 'human'), 30000, 600)
+  check('改对错', '这次改动存进了库（走现有的 grading:review）', !!savedV)
+  await page.locator(`[data-testid=grading-box][data-no="${tagNo}"]`).first().click()
+  await page.waitForSelector('[data-testid=grading-mark-menu]')
+  await page.click('[data-testid=grading-mark-right]')
+  await sleep(1500)
+  check('改对错', '再改回对：错题数回到原来，卷面分始终不变', (await scoreOf()) === s0 && (await num('grading-count-wrong')) === wrong0, String(await scoreOf()))
+  check('改对错', '原卷底部有一行提示：老师判错了？点页边的「对 / 错」就能改', (await page.locator('[data-testid=grading-photo-caption]').innerText()).includes('点页边的「对 / 错」就能改'))
+  await shot('result-final')
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+  await sleep(400)
+  await shot('result-dark')
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
+
+  // 第二次打开不再播放分数揭晓（记住了）
+  await go('#/students')
+  await go(`#/students/${p1.studentId}/papers/${p1.id}`)
+  await page.waitForSelector('[data-testid=grading-score-num]')
+  check('揭晓', '第二次打开：分数直接显示最终值，不再从 0 滚', (await page.locator('[data-testid=grading-score]').getAttribute('data-mode')) === 'still' && (await scoreOf()) === s0)
+
+  // 粘贴上传：在学员页粘贴微信截图，直接打开上传弹窗并带上这张图
+  await go('#/students')
+  await page.waitForSelector('[data-testid=grading-student-card]')
+  const b64 = fs.readFileSync(png1).toString('base64')
+  await page.evaluate(b => {
+    const bytes = Uint8Array.from(atob(b), c => c.charCodeAt(0))
+    const dt = new DataTransfer(); dt.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  }, b64)
+  const pasted = await waitFor(async () => (await page.locator('[data-testid=grading-upload-thumbs] li').count()) === 1, 8000, 300)
+  check('粘贴上传', '学员页任何地方粘贴图片：直接打开上传弹窗，图片已放进去', !!pasted && await page.locator('[data-testid=grading-upload-mode]').isVisible())
+  check('粘贴上传', '记住了上次的学员：不用再选，开始分析可点，旁边没有「还差」', await page.locator('[data-testid=grading-upload-submit]').isEnabled() && await page.locator('[data-testid=grading-upload-lack]').count() === 0)
+  check('粘贴上传', '弹窗里先是放照片，再是「这是谁的卷子」，再是考试名称', await page.evaluate(() => { const t = [...document.querySelectorAll('.ewb-gr-step__t')].map(e => e.textContent); return t[0].includes('放照片') && t[1].includes('这是谁的卷子') && t[2].includes('考试名称') }))
+  const titleVal = await page.locator('[data-testid=grading-upload-title]').inputValue()
+  check('上传', '记住了上次的考试名', titleVal.length > 0, titleVal)
+  await shot('upload-modal')
+  await page.click('[data-testid=grading-upload-cancel]')
+  await sleep(400)
+
+  // 可撤销删除：不弹确认框，先隐藏 + 8 秒撤销条；撤销后还在；不撤销 8 秒后才真删
+  const rowsBefore = (await api('papers', third.studentId, 'english')).length
+  await go(`#/students/${third.studentId}/papers/${third.id}`)
+  await page.waitForSelector('[data-testid=grading-more]')
+  await page.click('[data-testid=grading-more]')
+  await page.click('[data-testid=grading-delete]')
+  await page.waitForSelector('[data-testid=undo-toast]')
+  await sleep(500)
+  check('撤销删除', '删除不弹确认框：直接回学员页，卷子先隐藏，弹出带「撤销」的提示条', await page.locator('.ant-modal-confirm').count() === 0 && (await page.evaluate(() => location.hash)) === `#/students/${third.studentId}` && (await page.locator('[data-testid=grading-paper-row]').count()) === rowsBefore - 1)
+  check('撤销删除', '8 秒内库里还没删', (await api('papers', third.studentId, 'english')).some(p => p.id === third.id))
+  await page.click('[data-testid=undo-toast-btn]')
+  await sleep(600)
+  check('撤销删除', '点「撤销」：卷子回来，库里还在', (await api('papers', third.studentId, 'english')).some(p => p.id === third.id) && (await page.locator('[data-testid=grading-paper-row]').count()) === rowsBefore)
+  await go(`#/students/${third.studentId}/papers/${third.id}`)
+  await page.click('[data-testid=grading-more]')
+  await page.click('[data-testid=grading-delete]')
+  await page.waitForSelector('[data-testid=undo-toast]')
+  const gone = await waitFor(async () => !(await api('papers', third.studentId, 'english')).some(p => p.id === third.id), 14000, 500)
+  check('撤销删除', '不撤销：8 秒后才真正删掉', !!gone)
 
   // ── 11 隐私：模拟 AI 收到的所有请求里没有真名
   const leaked = mock.requests.filter(q => NAMES.some(n => q.raw.includes(n)))

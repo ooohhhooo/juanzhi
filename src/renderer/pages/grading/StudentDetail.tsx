@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
-import { App, Input, Modal, Select, Skeleton, Tooltip } from 'antd'
+import { App, Dropdown, Input, Modal, Select, Skeleton, Tooltip } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, FileText, Pencil, Trash2, Upload, X } from 'lucide-react'
+import { ArrowLeft, Check, FileText, MoreHorizontal, Pencil, RotateCw, Trash2, Upload, X } from 'lucide-react'
 import type { StudentKpState } from '../../../shared/grading'
 import { Btn, EmptyState, Icon, Page } from '../../design'
 import { useSubject } from '../../subject/SubjectContext'
@@ -12,7 +12,8 @@ import { grading } from './gradingApi'
 import { gradeText, isBusy, plainErr, shortDate, STATUS_PLAIN, studentName } from './gradingText'
 import { useGradePapers, useGradingProgress, useStudents } from './useGrading'
 import { BusyBar, MovedBanner, scoreText } from './StudentsPage'
-import UploadModal from './UploadModal'
+import UploadModal, { usePasteImages } from './UploadModal'
+import { scoreFromCounts } from '../../../shared/grading-ui'
 
 const GROUPS: Array<{ key: StudentKpState['state']; title: string; hint: string }> = [
   { key: 'fixed', title: '已经改正', hint: '以前错过，最近一次全对了' },
@@ -46,6 +47,8 @@ export default function StudentDetail() {
   const { data: kps = [] } = useQuery({ queryKey: ['grading', 'kp', sid, subject], queryFn: () => grading.kpStates(sid, subject) })
   const prog = useGradingProgress()
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [pasted, setPasted] = useState<File[] | undefined>()
+  usePasteImages(!uploadOpen, fs => { setPasted(fs); setUploadOpen(true) })
   const [editOpen, setEditOpen] = useState(false)
   const [form, setForm] = useState({ name: '', grade: null as number | null, school: '', note: '' })
   const [reporting, setReporting] = useState(false)
@@ -87,7 +90,9 @@ export default function StudentDetail() {
           <Btn tone="primary" icon={Upload} onClick={() => setUploadOpen(true)} data-testid="grading-upload-btn">上传这位的{def.name}卷子</Btn>
           <Btn icon={FileText} onClick={report} loading={reporting} disabled={s.paperCount === 0} data-testid="grading-renewal">生成续报报告</Btn>
           <Btn tone="quiet" icon={Pencil} onClick={openEdit} data-testid="grading-student-edit">编辑信息</Btn>
-          <Btn tone="danger" icon={Trash2} onClick={remove} data-testid="grading-student-delete">删除学员</Btn>
+          <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [{ key: 'delete', icon: <Icon as={Trash2} size={15} />, label: '删除学员', danger: true, 'data-testid': 'grading-student-delete' }], onClick: ({ key }) => { if (key === 'delete') remove() } }}>
+            <Btn icon={MoreHorizontal} data-testid="grading-student-more">更多</Btn>
+          </Dropdown>
         </div>
       </header>
 
@@ -97,21 +102,31 @@ export default function StudentDetail() {
          <EmptyState inline title={`${def.name}还没有卷子`} description={s.allPaperCount > 0 ? `这位学员在别的学科有 ${s.allPaperCount} 份卷子，在左边栏顶部切换学科就能看到。` : '把家长发来的卷子照片拖进来就行。'} action={<Btn tone="primary" icon={Upload} onClick={() => setUploadOpen(true)}>上传第一份</Btn>} />
       ) : (
         <ol className="ewb-gr-timeline" data-testid="grading-timeline">
-          {sorted.map(p => (
-            <li key={p.id}>
-              <button type="button" className="ewb-gr-tl" onClick={() => nav(`/students/${s.id}/papers/${p.id}`)} data-testid="grading-paper-row">
-                <span className="ewb-gr-tl__date">{shortDate(p.examDate)}</span>
-                <span className="ewb-gr-tl__title">{p.title || '未命名的卷子'}</span>
-                <span className="ewb-gr-tl__score">{isBusy(p.status) || p.status === 'failed' ? '' : scoreText(p.scoreWritten) || '—'}</span>
-                <span className="ewb-gr-tl__wrong">
-                  {isBusy(p.status) ? null : p.status === 'failed' ? <span className="ewb-gr-chip ewb-gr-chip--wrong">没分析成功</span>
-                    : <>错 {p.counts.wrong + p.counts.half} 题{p.status === 'review' && <span className="ewb-gr-chip ewb-gr-chip--unsure">有 {p.counts.pending} 题要看一眼</span>}</>}
-                </span>
-                {isBusy(p.status) && <span className="ewb-gr-tl__busy"><BusyBar paper={p} prog={prog[p.id]} /></span>}
-                <span className="sr-only">{STATUS_PLAIN[p.status]}</span>
-              </button>
-            </li>
-          ))}
+          {sorted.map(p => {
+            const sc = scoreFromCounts(p.counts, p.fullScore)
+            const open = () => nav(`/students/${s.id}/papers/${p.id}`)
+            return (
+              <li key={p.id}>
+                <div className="ewb-gr-tl" role="link" tabIndex={0} onClick={open} onKeyDown={e => { if (e.key === 'Enter') open() }} data-testid="grading-paper-row">
+                  <span className="ewb-gr-tl__date">{shortDate(p.examDate)}</span>
+                  <span className="ewb-gr-tl__title">{p.title || '未命名的卷子'}</span>
+                  <span className="ewb-gr-tl__score" data-testid="grading-paper-score">{isBusy(p.status) || p.status === 'failed' ? '' : sc != null ? `${sc} 分` : scoreText(p.scoreWritten) || '—'}</span>
+                  <span className="ewb-gr-tl__wrong">
+                    {isBusy(p.status) ? null : p.status === 'failed' ? <span className="ewb-gr-chip ewb-gr-chip--wrong">没分析成功</span>
+                      : <>错 {p.counts.wrong + p.counts.half} 题{p.status === 'review' && <span className="ewb-gr-chip ewb-gr-chip--unsure">有 {p.counts.pending} 题要看一眼</span>}</>}
+                  </span>
+                  {isBusy(p.status) && <span className="ewb-gr-tl__busy"><BusyBar paper={p} prog={prog[p.id]} /></span>}
+                  {p.status === 'failed' && (
+                    <span className="ewb-gr-tl__busy ewb-gr-tl__fail" data-testid="grading-paper-fail">
+                      <span className="ewb-gr-dim">原因：{p.statusText || '原因不明，请重试一次'}</span>
+                      <Btn tone="secondary" icon={RotateCw} onClick={e => { e.stopPropagation(); void grading.retry(p.id).then(() => refresh()).catch(err => message.error(plainErr(err))) }} data-testid="grading-paper-retry">重试</Btn>
+                    </span>
+                  )}
+                  <span className="sr-only">{STATUS_PLAIN[p.status]}</span>
+                </div>
+              </li>
+            )
+          })}
         </ol>
       )}
 
@@ -122,7 +137,7 @@ export default function StudentDetail() {
             const list = kps.filter(k => k.state === g.key)
             return (
               <section key={g.key} className={`ewb-gr-kpcol ewb-gr-kpcol--${g.key}`} data-testid={`grading-kp-${g.key}`}>
-                <h3>{g.title} <span className="ewb-gr-dim">{list.length}</span></h3>
+                <span className={`ewb-gr-pill ewb-gr-pill--${g.key}`} data-testid={`grading-kp-pill-${g.key}`}>{g.title} · {list.length}</span>
                 <p className="ewb-gr-dim">{g.hint}</p>
                 {list.length === 0 ? <p className="ewb-gr-dim">暂时没有</p> : (
                   <ul>{list.map(k => (
@@ -135,7 +150,7 @@ export default function StudentDetail() {
         </div>
       )}
 
-      <UploadModal open={uploadOpen} onClose={() => setUploadOpen(false)} students={students} initialStudentId={s.id} />
+      <UploadModal open={uploadOpen} onClose={() => { setUploadOpen(false); setPasted(undefined) }} students={students} initialStudentId={s.id} initialPasted={pasted} />
       <Modal open={editOpen} title="编辑学员信息" onCancel={() => setEditOpen(false)} onOk={saveEdit} okText="保存" cancelText="取消" destroyOnHidden data-testid="grading-student-modal">
         <div className="ewb-gr-fields ewb-gr-fields--col">
           <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder={`名字（不填就显示 ${s.code}）`} maxLength={20} data-testid="grading-student-name-input" />

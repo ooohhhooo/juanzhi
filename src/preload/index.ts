@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
-const ALLOWED_CHANNELS = ['data:changed', 'job:progress', 'ai:chunk', 'data:progress', 'similar:progress', 'update:state', 'course:progress', 'datasets:progress', 'menu:navigate', 'agent-outputs:changed', 'agent:event']
+const ALLOWED_CHANNELS = ['data:changed', 'job:progress', 'ai:chunk', 'data:progress', 'similar:progress', 'update:state', 'course:progress', 'datasets:progress', 'menu:navigate', 'agent-outputs:changed', 'agent:event', 'grading:done', 'grading:open']
 
 const api = {
   // 对真实 File 对象取路径，并向主进程登记：导入只接受登记过的路径（页面脚本伪造不了 File 的真实路径）
@@ -430,6 +430,12 @@ const api = {
     renewalReport: (studentId: string, subject?: string): Promise<{ saved: boolean; path?: string }> => ipcRenderer.invoke('grading:renewalReport', studentId, subject),
     moved: (subject?: string): Promise<Array<{ paperId: string; studentId: string; from: string; to: string }>> => ipcRenderer.invoke('grading:moved', subject),
     movedDismiss: (paperIds: string[]): Promise<boolean> => ipcRenderer.invoke('grading:movedDismiss', paperIds),
+    /** 正在处理的卷子最近一条进度（只有题号和对错，不含姓名） */
+    progress: (): Promise<any[]> => ipcRenderer.invoke('grading:progress'),
+    prefsGet: (): Promise<{ notify: boolean; lastTitle: string; lastStudentId: string }> => ipcRenderer.invoke('grading:prefsGet'),
+    prefsSet: (p: { notify?: boolean; lastTitle?: string; lastStudentId?: string }): Promise<boolean> => ipcRenderer.invoke('grading:prefsSet', p),
+    /** 粘贴的截图字节 → 本机临时文件路径（已授权，可直接当照片上传） */
+    pastedImage: (bytes: Uint8Array): Promise<{ path: string; name: string }> => ipcRenderer.invoke('grading:pastedImage', bytes),
     overview: (req?: { studentIds?: string[]; from?: string; to?: string; subject?: string }): Promise<any> => ipcRenderer.invoke('grading:overview', req ?? {}),
   },
   /** 反馈问题：打开 GitHub 新建 Issue 页（预填版本、系统；地址由主进程生成） */

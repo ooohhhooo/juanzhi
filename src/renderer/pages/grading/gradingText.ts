@@ -1,6 +1,7 @@
 /** 批改卷分析的白话文案与小工具（纯函数）。界面上不出现内部状态名、知识点代码。 */
 import type { GradeItem, GradePaper, GradePaperStatus, ReviewReason, Student, Verdict } from '../../../shared/grading'
 import { itemTitle } from '../../../shared/grading'
+import type { GradeProgressInfo } from '../../../shared/grading-ui'
 
 export const BUSY: GradePaperStatus[] = ['queued', 'preparing', 'reading', 'analyzing']
 export const isBusy = (s: GradePaperStatus) => BUSY.includes(s)
@@ -105,4 +106,13 @@ export const PHOTO_EXT = /\.(jpe?g|png|heic|heif|webp)$/i
 export function suggestOf(it: Pick<GradeItem, 'teacherMark' | 'reviewReason'>): 'right' | 'wrong' | null {
   if (it.reviewReason === 'reads_differ') return null
   return it.teacherMark === 'right' ? 'right' : it.teacherMark === 'wrong' ? 'wrong' : null
+}
+
+export const STEP_NAMES = ['整理照片', '看老师的红笔和孩子的答案', '找知识点、对上课程', '写讲解和家长话术']
+
+/** 进度事件的步骤要和卷子现在的状态对得上，对不上说明是上一次处理留下的旧数据，不能用 */
+export function validGrade(status: GradePaperStatus, g?: GradeProgressInfo): GradeProgressInfo | null {
+  if (!g) return null
+  const ok = status === 'preparing' ? [1] : status === 'reading' ? [2] : status === 'analyzing' ? [3, 4] : []
+  return ok.includes(g.step) ? g : null
 }

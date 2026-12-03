@@ -143,4 +143,6 @@ export interface JobProgress {
   stage: string
   progress: number
   message: string
+  /** 批改卷的真实进度（只有题号、对错和位置，不含学生姓名） */
+  grade?: import('../shared/grading-ui').GradeProgressInfo
 }
