@@ -91,6 +91,7 @@ export default function ResultPage() {
   const { paper, student } = r
   if (paper.subject !== subject) return <Page className="ewb-gr-page"><Skeleton active /></Page>
   const pending = r.items.filter(i => i.source === 'pending')
+  const smallN = pending.filter(i => i.reviewReason === 'photo_small').length
   const busy = isBusy(paper.status)
   const failed = paper.status === 'failed'
   const back = () => nav(`/students/${sid || student.id}`)
@@ -271,7 +272,7 @@ export default function ResultPage() {
       {!busy && !failed && (
         <div className="ewb-gr-notes">
           {r.notice && <p className="ewb-gr-dim" data-testid="grading-notice">{r.notice}。</p>}
-          {paper.photoSmall && <p className="ewb-gr-dim" data-testid="grading-small-note">这张照片比较小，有 {pending.filter(i => i.reviewReason === 'photo_small').length} 道题老师的批改看得不太清，请对着照片确认一下（大多数点「照读到的批改」就行）。</p>}
+          {paper.photoSmall && smallN > 0 && <p className="ewb-gr-dim" data-testid="grading-small-note">这张照片比较小，有 {smallN} 道题老师的批改看得不太清，请对着照片确认一下（大多数点「照读到的批改」就行）。</p>}
           {pending.length > 0 && bulkable.length > 0 && <Btn tone="quiet" onClick={bulkAll} data-testid="grading-banner-bulk">剩下的都照读到的批改（{bulkable.length} 道）</Btn>}
         </div>
       )}

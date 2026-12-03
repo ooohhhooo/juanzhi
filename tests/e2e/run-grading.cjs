@@ -601,6 +601,7 @@ async function main() {
   const tagNo = await tag.getAttribute('data-no')
   await tag.click()
   await page.waitForSelector('[data-testid=grading-mark-menu]')
+  await page.locator('[data-testid=grading-mark-half]').waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined)   // 三个选项错峰出现
   check('改对错', '点页边的标牌：弹出「对 / 错 / 半对」小菜单', await page.locator('[data-testid=grading-mark-right]').isVisible() && await page.locator('[data-testid=grading-mark-wrong]').isVisible() && await page.locator('[data-testid=grading-mark-half]').isVisible())
   await page.click('[data-testid=grading-mark-wrong]')
   await sleep(1500)
