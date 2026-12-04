@@ -1,7 +1,7 @@
 /**
  * 命令面板（⌘K / Ctrl+K）：搜页面和功能、学员名字、试卷名，回车直达。
  * 用 AntD 的 Modal + Input 自己做，不加依赖。上下键切换选中项不加动画。
- * 拼音首字母：项目里没有拼音表，先只做「中文包含 + 英文」匹配（不加依赖）。
+ * 拼音搜索：全拼 / 首字母 / 混打，见 shared/pinyin-match（表由 scripts/gen-pinyin-table.swift 生成，不加依赖）。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Input, Modal } from 'antd'
@@ -15,6 +15,7 @@ import { Icon } from '../design'
 import { useSubject } from '../subject/SubjectContext'
 import { grading } from '../pages/grading/gradingApi'
 import { studentName } from '../pages/grading/gradingText'
+import { pinyinMatch } from '../../shared/pinyin-match'
 
 export interface PaletteActions {
   go: (to: string) => void
@@ -26,12 +27,21 @@ export interface PaletteActions {
 
 interface Cmd { key: string; group: '页面' | '功能' | '学员' | '试卷'; label: string; hint?: string; words?: string; icon: LucideIcon; run: () => void }
 
-/** 查询按空格拆成几个词，每个词都要出现在「名称 + 关键词」里（不区分大小写） */
-export function matchCommand(query: string, text: string): boolean {
-  const q = query.trim().toLowerCase()
-  if (!q) return true
-  const t = text.toLowerCase()
-  return q.split(/\s+/).every(w => t.includes(w))
+/**
+ * 查询按空格拆成几个词，每个词都要命中。词先对名称做原文 / 拼音匹配（3 原文 > 2 全拼 > 1 首字母），
+ * 再看关键词（words，英文、别名）是否包含（按 3 算）。返回各词里最差的那个分，0 = 没命中。
+ */
+export function commandScore(query: string, label: string, words = ''): number {
+  const ws = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!ws.length) return 3
+  const extra = words.toLowerCase()
+  let worst = 3
+  for (const w of ws) {
+    const s = Math.max(pinyinMatch(label, w), extra.includes(w) ? 3 : 0)
+    if (s === 0) return 0
+    worst = Math.min(worst, s)
+  }
+  return worst
 }
 
 const PAGES: Array<{ to: string; label: string; icon: LucideIcon; words: string }> = [
@@ -80,7 +90,9 @@ export default function CommandPalette({ open, onClose, actions }: { open: boole
   }, [students, papers, actions, onClose])
 
   const shown = useMemo(() => {
-    const hit = all.filter(c => matchCommand(q, `${c.label} ${c.words ?? ''}`))
+    // 命中分高的排前面（原文 > 全拼 > 首字母），同分保持原顺序（页面、功能、学员、试卷）
+    const hit = all.map((c, i) => ({ c, i, s: commandScore(q, c.label, c.words) })).filter(x => x.s > 0)
+      .sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.c)
     // 没输入时只列页面和功能；有输入时最多 30 条
     return q.trim() ? hit.slice(0, 30) : hit.filter(c => c.group === '页面' || c.group === '功能')
   }, [all, q])
