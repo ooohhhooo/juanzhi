@@ -195,10 +195,10 @@
 
 | 你的电脑 | 点这个文件 |
 |---|---|
-| Mac，Apple 芯片（M1、M2、M3、M4…） | `Juanzhi-1.7.1-mac-arm64.dmg` |
-| Mac，Intel 处理器 | `Juanzhi-1.7.1-mac-x64.dmg` |
-| Windows（推荐） | `Juanzhi-1.7.1-win-x64-setup.exe`（安装版） |
-| Windows，没有安装权限 | `Juanzhi-1.7.1-win-x64-portable.exe`（免安装版，双击就能用） |
+| Mac，Apple 芯片（M1、M2、M3、M4…） | `Juanzhi-1.7.2-mac-arm64.dmg` |
+| Mac，Intel 处理器 | `Juanzhi-1.7.2-mac-x64.dmg` |
+| Windows（推荐） | `Juanzhi-1.7.2-win-x64-setup.exe`（安装版） |
+| Windows，没有安装权限 | `Juanzhi-1.7.2-win-x64-portable.exe`（免安装版，双击就能用） |
 
 - 文件名里的 `1.7.0` 是版本号，以页面上的最新版为准。
 - **不要点** `Source code (zip)` 和 `Source code (tar.gz)`，那是给程序员看的源代码，不是安装包。

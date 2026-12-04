@@ -209,10 +209,10 @@ Without an API Key you can still install the app and look at the "sample data". 
 
 | Your computer | Click this file |
 |---|---|
-| Mac with Apple chip (M1, M2, M3, M4…) | `Juanzhi-1.7.1-mac-arm64.dmg` |
-| Mac with Intel processor | `Juanzhi-1.7.1-mac-x64.dmg` |
-| Windows (recommended) | `Juanzhi-1.7.1-win-x64-setup.exe` (installer version) |
-| Windows, without permission to install | `Juanzhi-1.7.1-win-x64-portable.exe` (no-install version, double-click to use) |
+| Mac with Apple chip (M1, M2, M3, M4…) | `Juanzhi-1.7.2-mac-arm64.dmg` |
+| Mac with Intel processor | `Juanzhi-1.7.2-mac-x64.dmg` |
+| Windows (recommended) | `Juanzhi-1.7.2-win-x64-setup.exe` (installer version) |
+| Windows, without permission to install | `Juanzhi-1.7.2-win-x64-portable.exe` (no-install version, double-click to use) |
 
 - The `1.7.0` in the file name is the version number. Use the latest version shown on the page.
 - **Do not click** `Source code (zip)` or `Source code (tar.gz)`. That is source code for programmers, not an installer.
